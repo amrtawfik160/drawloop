@@ -337,6 +337,12 @@ export class BoardSync {
   flush() {
     this.flushTimer = null;
     if (!this.ready || !this.outgoing.size || this.socket?.readyState !== WebSocket.OPEN) return;
+    // The last patch has not left yet: the link is slower than the edits. Wait for it, so a long
+    // drag of many elements sends its newest positions instead of queueing every step.
+    if (this.socket.bufferedAmount > 0) {
+      this.flushTimer = setTimeout(() => this.flush(), FLUSH_MS);
+      return;
+    }
     const elements = this.api.getSceneElementsIncludingDeleted().filter((el) => this.outgoing.has(el.id));
     this.outgoing.clear();
     const known = this.api.getFiles();

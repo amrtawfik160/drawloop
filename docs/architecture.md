@@ -129,6 +129,15 @@ Rendering a PNG and converting Mermaid both need Excalidraw, which needs a brows
 
 An HTML card is an Excalidraw `iframe` element with `customData.generationData = { status: "done", html }`. Excalidraw renders that HTML in a frame with `sandbox="allow-scripts ..."` and no `allow-same-origin`, so the page runs with no access to the board or its origin. A card moves, resizes, syncs and saves like any other element. PNG export draws it as a placeholder box.
 
+## Where the time goes
+
+Drawing is Excalidraw's work. In a profile of pan, zoom, drag and typing on a board of 311 elements, drawloop's own code is under 4% of the main thread. Excalidraw keeps one canvas per element, sized for the current zoom and the screen's pixel density. It draws every visible one on each frame and rebuilds them when the zoom changes. So a board costs by its pixels, and a retina screen at 100% zoom is the expensive case.
+
+- `web/patch-excalidraw.js` changes one piece of Excalidraw when the web app is built. For an arrow with a label, Excalidraw made a second, square canvas as wide as the arrow is long: 127 MB for one arrow of 2700 px on a retina screen. With the patch an unrotated arrow cuts the label gap into its own canvas. On that board, with the CPU slowed four times, 40 zoom steps went from 111 s to 23 s and the canvases held at 100% zoom from 197 MB to 40 MB. A rotated labelled arrow keeps Excalidraw's path. A labelled arrow now sits where an unlabelled one does, which moves its edges by under a pixel.
+- The installed icon libraries are megabytes of shapes. The page starts with the Library items the user added by hand, and fetches the installed ones when the Library panel is first opened.
+- `src/server/compress.js` gzips the web app's scripts and large JSON. Files under `assets/` carry a hash of their content in the name, so the browser keeps them for good.
+- A tab sends its next patch only after the last one has left the socket (`flush` in `web/src/sync.js`). A drag of 300 elements is 220 kB every 120 ms, and a slow link would otherwise queue every step.
+
 ## Who may speak as the user
 
 A user message reaches the agent as an instruction, so the path that creates one is guarded.

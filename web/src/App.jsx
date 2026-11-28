@@ -9,18 +9,25 @@ import { BoardSync } from "./sync.js";
 const UI_OPTIONS = { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: true } };
 const KIND = { iframe: "html card", freedraw: "freehand stroke" };
 
+async function libraryItems(query) {
+  try {
+    const response = await fetch(`/api/library/panel?${query}`);
+    return response.ok ? (await response.json()).libraryItems : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The Library panel is stored on the server: what the user added by hand, plus every library an
- * agent installed. Only the hand-added items are saved back.
+ * agent installed. The page starts with the hand-added items only. The installed libraries are
+ * megabytes of shapes, so they are fetched when the panel is first opened. Only the hand-added
+ * items are saved back.
  */
 const libraryAdapter = {
   load: async () => {
-    try {
-      const response = await fetch("/api/library/panel");
-      return response.ok ? { libraryItems: (await response.json()).libraryItems } : null;
-    } catch {
-      return null;
-    }
+    const own = await libraryItems("own=1");
+    return own ? { libraryItems: own } : null;
   },
   save: async ({ libraryItems }) => {
     const own = libraryItems.filter((item) => !String(item.id).startsWith("drawloop:"));
@@ -119,6 +126,8 @@ export default function App() {
   apiRef.current = api;
   useHandleLibrary({ excalidrawAPI: api, adapter: libraryAdapter });
   const seenRef = useRef(true);
+  // "no", "loading" or "yes": whether the installed libraries are in the Library panel yet.
+  const installedRef = useRef("no");
   followRef.current = follow;
   // A reply counts as seen when the chat tab of the panel is showing and the page is in front.
   seenRef.current = chatOpen && tab === "chat" && !document.hidden;
@@ -155,10 +164,11 @@ export default function App() {
         onRounds: setRounds,
         onEnded: setEnded,
         // A library the agent just installed goes into the user's Library panel too.
+        // Before the panel has been opened there is nothing to add to: opening it fetches them all.
         onLibrary: async (id) => {
-          const response = await fetch(`/api/library/panel?id=${encodeURIComponent(id)}`).catch(() => null);
-          if (!response?.ok || !apiRef.current) return;
-          apiRef.current.updateLibrary({ libraryItems: (await response.json()).libraryItems, merge: true });
+          if (installedRef.current === "no") return;
+          const items = await libraryItems(`id=${encodeURIComponent(id)}`);
+          if (items && apiRef.current) apiRef.current.updateLibrary({ libraryItems: items, merge: true });
         },
         onAgentChange: (ids) => setAgentMarks((marks) => [...marks.slice(-4), { key: `${Date.now()}-${marks.length}`, at: Date.now(), ids }]),
         shouldFollow: () => followRef.current,
@@ -206,6 +216,18 @@ export default function App() {
         store("drawloop-theme", appState.theme);
       }
       sync.onChange(elements, appState);
+      if (appState.openSidebar?.name === "default" && installedRef.current === "no") {
+        installedRef.current = "loading";
+        libraryItems("").then((items) => {
+          if (items) {
+            installedRef.current = "yes";
+            api?.updateLibrary({ libraryItems: items, merge: true });
+          } else {
+            // Try again later, and not on every change while the server is away.
+            setTimeout(() => (installedRef.current = "no"), 5000);
+          }
+        });
+      }
       // Recomputed on every change so a chip follows a relabel by the user or the agent.
       const selected = Object.keys(appState.selectedElementIds ?? {}).filter((id) => appState.selectedElementIds[id]);
       const next = describeTargets(api, selected);

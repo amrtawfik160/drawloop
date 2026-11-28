@@ -1,9 +1,10 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { excalidrawPatch } from "./web/patch-excalidraw.js";
 
 export default defineConfig({
   root: "web",
-  plugins: [react()],
+  plugins: [react(), excalidrawPatch()],
   define: { "process.env.IS_PREACT": JSON.stringify("false") },
   build: { outDir: "../dist/web", emptyOutDir: true, chunkSizeWarningLimit: 4000 },
   server: {

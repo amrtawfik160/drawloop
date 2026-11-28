@@ -320,3 +320,16 @@ test("a tab's measured text size is kept and saved, and is not a user edit", asy
   assert.equal(saved.version, note.version);
   tab.socket.close();
 });
+
+test("the server stops at once while an agent waits in poll", async () => {
+  const other = await startServer({ port: 0, file: path.join(home, "repo", "stop.excalidraw") });
+  const waiting = fetch(`http://127.0.0.1:${other.port}/api/poll`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ timeout_ms: 20000 }) }).then(
+    () => "answered",
+    () => "dropped",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const started = Date.now();
+  await Promise.race([other.close(), new Promise((_resolve, reject) => setTimeout(() => reject(new Error("the server was still open after 2 s")), 2000))]);
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(await waiting, "dropped");
+});

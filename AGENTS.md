@@ -8,6 +8,7 @@ For agents changing this repo. To use drawloop as a tool, run `drawloop guide`.
 - `src/server/session.js` owns everything that belongs to one board. `src/server/index.js` only finds the session and calls it. State added to the server goes on the session unless every board shares it.
 - `src/tools.js` owns the agent operations. The CLI and the MCP server both read this one table, so a new operation is one entry there plus a route in `src/server/index.js`.
 - [docs/architecture.md](docs/architecture.md) owns the sync rules and the reasons behind them. Read it before touching `src/server/board.js`, `src/server/diff.js` or `web/src/sync.js`.
+- `web/patch-excalidraw.js` owns the one change made to Excalidraw's code, applied by `npm run build`. A test fails when an Excalidraw upgrade no longer fits it.
 - `README.md` owns what users are promised.
 
 ## Commands
@@ -38,4 +39,5 @@ The plugin and the skill both run `npx -y drawloop`, so a change reaches their u
 - Verify a change to `web/` in a real browser with two tabs open: draw in one, watch the other.
 - Text is measured only in a tab, with loaded fonts. Server sizes are estimates. Test a change to text or fonts with the font requests delayed by several seconds, then count texts whose content is wider than their box.
 - Test layout and lint changes on a diagram of 50 or more elements with nested frames. Small diagrams hide the failures.
+- Measure a change to rendering or page load with device pixel ratio 2 and the CPU slowed 4 times, at 100% zoom, on a board with labelled arrows over 2000 px long. A fast machine at fit-to-screen zoom hides the cost. [docs/architecture.md](docs/architecture.md) has the numbers to beat.
 - `window.drawloop.api` on the board page is the Excalidraw API, for browser scripts.

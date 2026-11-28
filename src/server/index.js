@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
+import { ASSET_CACHE, gzipAssets, sendJson } from "./compress.js";
 import { describeBoard, lintBoard } from "./describe.js";
 import { installLibrary, installTopic, itemNames, listInstalled, panelItems, readUserLibrary, searchLibraries, topLibraries, writeUserLibrary } from "./library.js";
 import { attachmentsDir, boardFileForKey, boardKey, resolveBoardFile, saveBoard } from "./persist.js";
@@ -375,10 +376,13 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     }
   });
 
-  // The user's own Library panel: installed libraries plus what they added by hand.
+  // The user's Library panel: what they added by hand (own=1), one installed library (id), or
+  // both kinds together. The page asks for the installed ones only when the panel is opened,
+  // because they run to megabytes.
   app.get("/api/library/panel", (req, res) => {
     const id = typeof req.query.id === "string" ? req.query.id : null;
-    res.json({ libraryItems: id ? panelItems(id) : [...readUserLibrary(), ...panelItems()] });
+    if (req.query.own === "1") return sendJson(req, res, { libraryItems: readUserLibrary() });
+    return sendJson(req, res, { libraryItems: id ? panelItems(id) : [...readUserLibrary(), ...panelItems()] });
   });
 
   app.put("/api/library/panel", (req, res) => {
@@ -406,8 +410,9 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
   });
 
   app.post("/shutdown", (_req, res) => {
+    // Stop once the answer has left: closing drops every open connection, this one included.
+    res.on("finish", () => close().then(() => process.exit(0)));
     res.json({ status: "stopping" });
-    close().then(() => process.exit(0));
   });
 
   // Each board has its own page at /b/<key>. The bare address goes to the board used most recently.
@@ -421,7 +426,11 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     // dotfiles: the install path itself may contain a dot folder, which send refuses by default.
     return res.sendFile(path.join(WEB_DIR, "index.html"), { dotfiles: "allow" });
   });
-  if (built) app.use(express.static(WEB_DIR, { index: false, maxAge: "1h" }));
+  if (built) {
+    const assets = `${path.sep}assets${path.sep}`;
+    app.use(gzipAssets(WEB_DIR));
+    app.use(express.static(WEB_DIR, { index: false, maxAge: "1h", setHeaders: (res, file) => file.includes(assets) && res.setHeader("Cache-Control", ASSET_CACHE) }));
+  }
 
   // ---- sockets ------------------------------------------------------------
 
@@ -471,7 +480,11 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
   async function close() {
     clearInterval(heartbeat);
     for (const session of sessions.values()) session.close();
-    await new Promise((resolve) => server.close(resolve));
+    // An agent in poll holds its request open for minutes, and a finished request keeps its
+    // connection for the next one. Stopping waits for neither, so a restart takes no time.
+    const closed = new Promise((resolve) => server.close(resolve));
+    server.closeAllConnections();
+    await closed;
   }
 
   await new Promise((resolve, reject) => {

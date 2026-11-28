@@ -146,3 +146,20 @@ test("layout names a missing library instead of blaming the layout", async () =>
     (error) => /is not installed/.test(error.message) && !/layout failed/.test(error.message),
   );
 });
+
+test("the Library panel starts with the hand-added items and gets the installed ones on request", async () => {
+  const { startServer } = await import("../src/server/index.js");
+  const server = await startServer({ port: 0, file: path.join(home, "repo", "panel.excalidraw") });
+  const base = `http://127.0.0.1:${server.port}`;
+  try {
+    const mine = [{ id: "hand-1", status: "unpublished", created: 1, elements: [part("m", "rectangle", 0, 0, 10, 10)] }];
+    const saved = await fetch(`${base}/api/library/panel`, { method: "PUT", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ libraryItems: mine }) });
+    assert.equal(saved.status, 200);
+    const ids = async (query) => (await (await fetch(`${base}/api/library/panel${query}`)).json()).libraryItems.map((item) => item.id);
+    assert.deepEqual(await ids("?own=1"), ["hand-1"]);
+    assert.deepEqual(await ids(""), ["hand-1", "drawloop:acme/cloud:0", "drawloop:acme/cloud:1"]);
+    assert.deepEqual(await ids("?id=acme/cloud"), ["drawloop:acme/cloud:0", "drawloop:acme/cloud:1"]);
+  } finally {
+    await server.close();
+  }
+});

@@ -1,6 +1,6 @@
 {
   "name": "drawloop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A live Excalidraw board your coding agent draws on, with a chat sidebar that sends your edits and notes back to the agent.",
   "homepage": "https://github.com/amrtawfik160/drawloop#readme",
   "repository": {
