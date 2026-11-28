@@ -6,9 +6,10 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
 import { describeBoard, lintBoard } from "./describe.js";
-import { installLibrary, itemNames, listInstalled, panelItems, readUserLibrary, searchLibraries, writeUserLibrary } from "./library.js";
+import { installLibrary, installTopic, itemNames, listInstalled, panelItems, readUserLibrary, searchLibraries, topLibraries, writeUserLibrary } from "./library.js";
 import { attachmentsDir, boardFileForKey, boardKey, resolveBoardFile, saveBoard } from "./persist.js";
 import { HttpError, Session, attachmentPath } from "./session.js";
+import { buildHtmlPage, excalidrawLink, publishPage, tidySvg, unpublishPage } from "./share.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const WEB_DIR = path.join(ROOT, "dist", "web");
@@ -247,12 +248,106 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     return { saved: target };
   }));
 
+  /** The board in a file format. HTML, SVG and PNG are drawn by Excalidraw in an open tab. */
+  async function exportBoard(session, format) {
+    if (format === "excalidraw") return { text: JSON.stringify(session.scene(), null, 2), ext: "excalidraw", type: "application/json" };
+    if (!session.board.list().length) throw new HttpError(400, "the board is empty, so there is nothing to export");
+    if (format === "png") {
+      const shot = await session.askTab("export", { ids: null, dark: false, scale: 2 });
+      return { bytes: Buffer.from(shot.data, "base64"), ext: "png", type: "image/png" };
+    }
+    if (format !== "html" && format !== "svg") throw new HttpError(400, "format must be html, svg, png or excalidraw");
+    const drawing = await session.askTab("svg", {}, 30000);
+    if (format === "svg") return { text: tidySvg(drawing.svg), ext: "svg", type: "image/svg+xml" };
+    return { text: buildHtmlPage({ title: session.title, ...drawing }), ext: "html", type: "text/html" };
+  }
+
+  app.post("/api/export", route(async (body, session) => {
+    const made = await exportBoard(session, body.format ?? "html");
+    const file = body.out ? path.resolve(String(body.out)) : `${session.file.replace(/\.excalidraw(\.json)?$/i, "")}.${made.ext === "excalidraw" ? "copy.excalidraw" : made.ext}`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, made.bytes ?? made.text);
+    return {
+      file,
+      bytes: fs.statSync(file).size,
+      ...(made.ext === "html" ? { next_step: "The file opens in any browser with no server. To give the user a link instead, run share, and only when they ask for one." } : {}),
+    };
+  }));
+
+  // The same files, as downloads for the board page.
+  app.get("/api/export/:key/:format", async (req, res) => {
+    try {
+      const session = sessionForKey(req.params.key);
+      if (!session) return res.status(404).json({ error: "no such board" });
+      const made = await exportBoard(session, req.params.format);
+      res.setHeader("Content-Disposition", `attachment; filename="${session.title.replace(/[^\w .-]+/g, "_")}.${made.ext}"`);
+      return res.type(made.type).send(made.bytes ?? made.text);
+    } catch (error) {
+      return res.status(error.status ?? 400).json({ error: error.message, ...(error.nextStep ? { next_step: error.nextStep } : {}) });
+    }
+  });
+
+  const publishedInfo = (session) =>
+    session.published ? { url: session.published.url, live: session.published.live, protected: session.published.protected, at: session.published.at } : null;
+
+  // Links on other services. Each kind sends the drawing off this machine.
+  app.post("/api/share", route(async (body, session) => {
+    const kind = body.kind ?? "status";
+    if (kind === "status") return { published: publishedInfo(session) };
+    if (kind === "excalidraw") {
+      const url = await excalidrawLink(session.scene());
+      return {
+        url,
+        note: "An encrypted copy is now stored by excalidraw.com. Anyone with this link can open it and edit their own copy. It cannot be deleted or updated: a new link is a new copy.",
+        ...(session.board.list().some((el) => el.type === "image") ? { images: "Images on the board are not part of the link." } : {}),
+      };
+    }
+    if (kind === "page") {
+      const drawing = await session.askTab("svg", {}, 30000);
+      // A page that was taken down is locked for good, so publishing after that makes a new one.
+      const previous = session.published?.live ? session.published : null;
+      const password = String(body.password ?? "").trim() || undefined;
+      const page = await publishPage(buildHtmlPage({ title: session.title, ...drawing }), { password, previous });
+      // A page that has a password keeps it: the host has no way to remove one.
+      session.published = { ...page, live: true, protected: Boolean(password) || Boolean(previous?.protected), at: new Date().toISOString() };
+      session.save();
+      return {
+        url: page.url,
+        updated: Boolean(previous),
+        protected: session.published.protected,
+        note: session.published.protected
+          ? "The page is on ht-ml.app, a third-party host, behind the password. Give the password to whoever should read it."
+          : "The page is public on ht-ml.app, a third-party host. Anyone with the link can see it. Run share with kind unpublish to take it down.",
+      };
+    }
+    if (kind === "unpublish") {
+      if (!session.published?.live || !session.published.site_id) throw new HttpError(400, "this board has no published page");
+      await unpublishPage(session.published);
+      session.published = { url: session.published.url, live: false, at: new Date().toISOString() };
+      session.save();
+      return { unpublished: session.published.url, note: "The page now shows a removal notice behind a password nobody has. The host keeps the address. It can take a few minutes for a cached copy to go." };
+    }
+    throw new HttpError(400, "kind must be page, excalidraw, unpublish or status");
+  }));
+
   // Icon libraries belong to the server, not to one board.
   app.post("/api/library", async (req, res) => {
     const body = req.body ?? {};
     try {
       if (body.action === "list") return res.json({ installed: listInstalled(), next_step: "Draw one with {\"type\":\"icon\",\"icon\":\"<library id>/<item name>\"}. Use action items to read a library's item names." });
       if (body.action === "items") return res.json({ id: body.id, items: itemNames(String(body.id ?? ""), body.query ?? "").slice(0, 300) });
+      if (body.action === "top") {
+        return res.json({
+          topics: topLibraries(body.query ?? ""),
+          next_step: "Install a whole topic with action install and topic, or one library with action install and id. Then draw its items with elements of type icon.",
+        });
+      }
+      if (body.action === "install" && body.topic) {
+        const results = await installTopic(String(body.topic));
+        if (!results) return res.status(400).json({ error: `no topic "${body.topic}"`, next_step: "Run library with action top to see the topics." });
+        for (const session of sessions.values()) for (const done of results) if (!done.error) session.broadcast({ type: "library", id: done.id });
+        return res.json({ topic: body.topic, installed: results, next_step: "Find an item with action search, or read a library's names with action items and its id." });
+      }
       if (body.action === "install") {
         const installed = await installLibrary(String(body.id ?? ""));
         for (const session of sessions.values()) session.broadcast({ type: "library", id: installed.id });
@@ -274,7 +369,7 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
             : "Nothing installed matches. Install a library with action install and its id, then search again or read its items.",
         });
       }
-      return res.status(400).json({ error: "action must be search, install, list or items" });
+      return res.status(400).json({ error: "action must be top, search, install, list or items" });
     } catch (error) {
       return res.status(400).json({ error: error.message });
     }

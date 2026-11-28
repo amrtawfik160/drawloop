@@ -254,3 +254,43 @@ test("ending the session returns the poll and tells the agent to stop", async ()
   assert.equal(again.body.session_ended, undefined);
   tab.socket.close();
 });
+
+test("a scene is encrypted in Excalidraw's share format and reads back", async () => {
+  const { decryptScene, encryptScene } = await import("../src/server/share.js");
+  const scene = { type: "excalidraw", version: 2, elements: [{ id: "a", type: "rectangle", x: 1, y: 2 }], appState: {}, files: {} };
+  const { payload, key } = await encryptScene(scene);
+  assert.match(key, /^[\w-]{22}$/, "a 128-bit key, base64url");
+  assert.equal(new DataView(payload.buffer).getUint32(0), 1);
+  assert.equal(Buffer.from(payload).includes(Buffer.from("rectangle")), false, "the scene is not readable in the payload");
+  assert.deepEqual(await decryptScene(payload, key), scene);
+});
+
+test("the standalone page holds the drawing, places HTML cards and escapes what it is given", async () => {
+  const { buildHtmlPage } = await import("../src/server/share.js");
+  const html = buildHtmlPage({
+    title: 'Flow <script>alert(1)</script>',
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect/></svg>',
+    width: 400,
+    height: 300,
+    cards: [{ x: 40, y: 50, width: 200, height: 100, html: '<b>"hi"</b><script>parent.x=1</script>' }],
+  });
+  assert.match(html, /^<!doctype html>/);
+  assert.ok(html.includes("<title>Flow &lt;script&gt;alert(1)&lt;/script&gt;</title>"));
+  assert.ok(html.includes('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">'));
+  assert.ok(html.includes('sandbox="allow-scripts"') && html.includes("left:40px;top:50px;width:200px;height:100px"));
+  assert.ok(html.includes("srcdoc=\"&lt;b&gt;&quot;hi&quot;&lt;/b&gt;&lt;script&gt;parent.x=1&lt;/script&gt;\""), "a card's page is an attribute value, never markup of the outer page");
+  assert.equal(/https?:\/\/(?!www\.w3\.org)/.test(html), false, "nothing is loaded from the network");
+
+  const { tidySvg } = await import("../src/server/share.js");
+  const tidy = tidySvg('<g transform="translate(234.62072082141503 430.79129544116574)"><path d="M15.64 0.04 C-0.6193781238680174 5"/><text x="1.23456789">pi is 3.14159265358979</text></g>');
+  assert.equal(tidy, '<g transform="translate(234.62 430.79)"><path d="M15.64 0.04 C-0.62 5"/><text x="1.23">pi is 3.14159265358979</text></g>', "geometry is rounded and text is left alone");
+});
+
+test("export needs a tab for a picture, and share reports what is published", async () => {
+  const picture = await post("/api/export", { format: "html" });
+  assert.equal(picture.status, 409);
+  const copy = await post("/api/export", { format: "excalidraw", out: path.join(home, "copy.excalidraw") });
+  assert.equal(JSON.parse(fs.readFileSync(copy.body.file, "utf8")).type, "excalidraw");
+  assert.deepEqual((await post("/api/share", { kind: "status" })).body, { published: null });
+  assert.equal((await post("/api/share", { kind: "unpublish" })).status, 400);
+});

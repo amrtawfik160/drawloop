@@ -4,6 +4,7 @@ import {
   convertToExcalidrawElements,
   exportToBlob,
   exportToCanvas,
+  exportToSvg,
   getCommonBounds,
   reconcileElements,
   restoreElements,
@@ -162,6 +163,7 @@ export class BoardSync {
         break;
       case "export":
       case "mermaid":
+      case "svg":
         this.answer(message);
         break;
       default:
@@ -297,7 +299,8 @@ export class BoardSync {
   /** Work the server asks of a tab because it needs Excalidraw: PNG export and Mermaid conversion. */
   async answer(request) {
     try {
-      const result = request.type === "export" ? await this.exportPng(request) : await this.convertMermaid(request);
+      const work = { export: () => this.exportPng(request), mermaid: () => this.convertMermaid(request), svg: () => this.exportSvg() };
+      const result = await work[request.type]();
       this.send({ type: "result", requestId: request.requestId, ...result });
     } catch (error) {
       this.send({ type: "result", requestId: request.requestId, error: String(error?.message ?? error) });
@@ -323,6 +326,35 @@ export class BoardSync {
       },
     });
     return { data: await blobToBase64(blob) };
+  }
+
+  /**
+   * The drawing as SVG with its fonts embedded, for a standalone page. HTML cards are drawn as
+   * empty boxes by Excalidraw, so their pages and positions go along for the page to place.
+   */
+  async exportSvg() {
+    const api = this.api;
+    const elements = api.getSceneElements();
+    if (!elements.length) throw new Error("There is nothing to export.");
+    const padding = 40;
+    const state = api.getAppState();
+    const svg = await exportToSvg({
+      elements,
+      appState: { ...state, exportBackground: true, exportWithDarkMode: false, exportEmbedScene: false },
+      files: api.getFiles(),
+      exportPadding: padding,
+    });
+    const [minX, minY] = getCommonBounds(elements);
+    const cards = elements
+      .filter((el) => el.type === "iframe" && el.customData?.generationData?.html)
+      .map((el) => ({ x: el.x - minX + padding, y: el.y - minY + padding, width: el.width, height: el.height, html: el.customData.generationData.html }));
+    return {
+      svg: new XMLSerializer().serializeToString(svg),
+      width: Math.ceil(parseFloat(svg.getAttribute("width"))),
+      height: Math.ceil(parseFloat(svg.getAttribute("height"))),
+      background: state.viewBackgroundColor || "#ffffff",
+      cards,
+    };
   }
 
   async convertMermaid({ source, x, y }) {

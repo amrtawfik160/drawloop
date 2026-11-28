@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { History, Issues } from "./Panels.jsx";
+import { ShareDialog } from "./Share.jsx";
 import {
   AgentMark,
   ChatIcon,
@@ -13,6 +14,7 @@ import {
   MoreIcon,
   SendIcon,
   ShapeGlyph,
+  ShareIcon,
   WarningIcon,
 } from "./icons.jsx";
 import { clock, plural, withoutIds } from "./text.js";
@@ -279,7 +281,7 @@ function loadDraft(key) {
   }
 }
 
-function Menu({ follow, ended, boardKey, onToggleFollow, onEnd }) {
+function Menu({ follow, ended, boardKey, onToggleFollow, onEnd, onShare }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [boards, setBoards] = useState([]);
@@ -330,6 +332,22 @@ function Menu({ follow, ended, boardKey, onToggleFollow, onEnd }) {
             <span>
               {copied ? "Copied" : "Copy the agent setup command"}
               <small>{CONNECT_COMMAND}</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onShare();
+              setOpen(false);
+            }}
+          >
+            <span className="dl-menu-check">
+              <ShareIcon />
+            </span>
+            <span>
+              Share or export
+              <small>A file, a link that opens in Excalidraw, or a public page</small>
             </span>
           </button>
           <button
@@ -425,6 +443,7 @@ export function Chat({
   const [error, setError] = useState("");
   const [detachedKey, setDetachedKey] = useState(null);
   const [editTargets, setEditTargets] = useState(null);
+  const [sharing, setSharing] = useState(false);
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
@@ -573,8 +592,10 @@ export function Chat({
             {PRESENCE[state]}
           </span>
         </div>
-        <Menu follow={follow} ended={ended} boardKey={board?.key} onToggleFollow={onToggleFollow} onEnd={onEnd} />
+        <Menu follow={follow} ended={ended} boardKey={board?.key} onToggleFollow={onToggleFollow} onEnd={onEnd} onShare={() => setSharing(true)} />
       </header>
+
+      {sharing && board ? <ShareDialog board={board} onClose={() => setSharing(false)} /> : null}
 
       <div className="dl-tabs" role="tablist">
         {tabs.map((item) => (

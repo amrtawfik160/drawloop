@@ -3,10 +3,12 @@
 // and kept under ~/.drawloop/libraries. The only data sent out is the library's name in the URL.
 import fs from "node:fs";
 import path from "node:path";
+import { catalogFor, topicLibraries } from "./catalog.js";
 import { homeDir } from "./persist.js";
 import { measureText, randomId, randomInt } from "./skeleton.js";
 
 const INDEX_URL = "https://libraries.excalidraw.com/libraries.json";
+const STATS_URL = "https://libraries.excalidraw.com/stats.json";
 const FILE_URL = "https://libraries.excalidraw.com/libraries/";
 const INDEX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_LIBRARY_BYTES = 20 * 1024 * 1024;
@@ -42,6 +44,9 @@ export async function loadIndex() {
   try {
     const libraries = JSON.parse(await fetchWithLimit(INDEX_URL, 5 * 1024 * 1024, 20000));
     if (!Array.isArray(libraries)) throw new Error("unexpected index format");
+    // Download counts rank search results. The index is still good without them.
+    const stats = await fetchWithLimit(STATS_URL, 1024 * 1024, 10000).then(JSON.parse).catch(() => ({}));
+    for (const entry of libraries) entry.downloads = stats[idOf(entry).replace("/", "-")]?.total ?? 0;
     fs.mkdirSync(librariesDir(), { recursive: true });
     fs.writeFileSync(cache, JSON.stringify({ fetchedAt: Date.now(), libraries }));
     return libraries;
@@ -155,6 +160,32 @@ export async function installLibrary(wanted) {
   return { id, name: entry.name, by: (entry.authors ?? []).map((a) => a.name).join(", "), items: items.map((item) => item.name) };
 }
 
+/** Install every library the catalog lists for a topic. Returns one result per library. */
+export async function installTopic(topic) {
+  const ids = topicLibraries(topic);
+  if (!ids) return null;
+  const results = [];
+  for (const id of ids) {
+    try {
+      const done = await installLibrary(id);
+      results.push({ id: done.id, items: done.items.length });
+    } catch (error) {
+      results.push({ id, error: error.message });
+    }
+  }
+  return results;
+}
+
+/** The curated libraries for a kind of diagram, with which ones are installed. */
+export function topLibraries(query = "") {
+  const installed = new Set(installedIds());
+  return catalogFor(query).map((entry) => ({
+    topic: entry.topic,
+    use_for: entry.use_for,
+    libraries: entry.libraries.map((lib) => ({ ...lib, installed: installed.has(lib.id) })),
+  }));
+}
+
 /** Find libraries and installed icons by words. Icons that are ready to draw come first. */
 export async function searchLibraries(query) {
   const words = lower(query).split(" ").filter(Boolean);
@@ -165,6 +196,12 @@ export async function searchLibraries(query) {
   for (const id of installedIds()) {
     for (const item of loadInstalled(id) ?? []) if (matches(`${item.name} ${id}`)) ready.push(`${id}/${item.name}`);
   }
+  // An item named exactly what was asked for comes first, then the shortest names.
+  const wanted = lower(query);
+  ready.sort((a, b) => {
+    const [x, y] = [a, b].map((ref) => lower(ref.split("/").slice(2).join("/")));
+    return Number(y === wanted) - Number(x === wanted) || Number(y.includes(wanted)) - Number(x.includes(wanted)) || x.length - y.length;
+  });
 
   const index = await loadIndex();
   const installed = new Set(installedIds());
@@ -177,7 +214,7 @@ export async function searchLibraries(query) {
       return { entry, hits, score };
     })
     .filter((result) => result.score > 0)
-    .sort((a, b) => b.score - a.score || (b.entry.itemNames?.length ?? 0) - (a.entry.itemNames?.length ?? 0))
+    .sort((a, b) => b.score - a.score || (b.entry.downloads ?? 0) - (a.entry.downloads ?? 0))
     .slice(0, 8)
     .map(({ entry, hits }) => ({
       id: idOf(entry),

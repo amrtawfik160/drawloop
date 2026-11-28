@@ -25,9 +25,10 @@ Rules of the board:
 - To ask the user a question, set reply to the question and reply_options to up to 6 short answers. They show as buttons. The answer arrives in the next poll with answer_to set to your question.
 - A message can carry images: paths to files the user attached. Read them before acting.
 - checkpoint save before a large rework, so restore can undo it.
+- export writes the board to a file: an HTML page, SVG or PNG. share creates a link on another service. Run share only when the user asks for a link, and tell them the link is public.
 - To work on a second board, open it, or pass board to a single call. Other agents may be on other boards of the same server. They cannot see or change yours.
 
-More: guide with topic "elements" for the element format, "diagrams" for what makes a diagram read well, "html" for HTML cards.`;
+More: guide with topic "elements" for the element format, "diagrams" for what makes a diagram read well, "icons" for icon libraries and when to use them, "html" for HTML cards.`;
 
 const ELEMENTS = `# drawloop: elements
 
@@ -72,8 +73,8 @@ Frames
 Icons
   {"id":"fn","type":"icon","icon":"childishgirl/aws-architecture-icons/Lambda","label":"Resize images","size":72}
   An icon is a drawing from an Excalidraw library: AWS, Azure, GCP, Kubernetes, UML, people, devices and more.
+  Read guide topic "icons" before your first icon: it has the steps and which library suits which diagram.
   Find one with library: action "search" and a query. Its ready_to_draw values go straight into icon.
-  When nothing installed matches, install a library from the search result with action "install" and its id.
   size is the longest side in pixels. label is written under the icon.
   An icon works like a shape: arrows attach to its id, layout places it, and you move it by id.
 
@@ -125,7 +126,7 @@ Structure
 - Flow in one direction and let layout place the shapes.
 - Put what belongs together in a frame and name the frame: a region, a service boundary, a team.
 - Give each shape type one meaning and keep it: rectangle for a service, ellipse for a data store, diamond for a decision.
-- Use an icon where the reader knows the picture: a cloud service, a database, a person, a phone. Search the libraries before you draw one from shapes.
+- Use an icon where the reader knows the picture: a cloud service, a Kubernetes object, a person, a phone. Guide topic "icons" has the steps.
 - Give each color one meaning and keep it. Three or four colors carry more than eight.
 - Keep a label to four words. Put the detail on a second line: "API\\nport 8080".
 - Label an arrow with what travels on it: "HTTPS", "order events", "reads".
@@ -140,7 +141,38 @@ Before you hand over
 - With a tab open, look with image and check the picture yourself.
 - Say in your reply what you drew and what you left out.`;
 
-const TOPICS = { loop: LOOP, elements: ELEMENTS, diagrams: DIAGRAMS, html: HTML };
+const ICONS = `# drawloop: icons
+
+An icon is a ready drawing from the public Excalidraw library collection. Use one where the reader knows the picture faster than they read a label.
+
+When an icon is the right choice
+- The diagram names real products: cloud services, Kubernetes objects, tools with a logo.
+- A person, a device or a document plays a part in the flow.
+- A screen mockup needs buttons, inputs and placeholders.
+Keep a plain labeled shape for the user's own services, for generic steps and for decisions. A box that says "Orders service" is clearer than a borrowed picture.
+
+Steps
+1. library with action "top". Pick the topic that matches what the diagram is about.
+   Done when you can name the topic, or have decided that none fits and the diagram stays shapes.
+2. library with action "install" and that topic. One library alone: action "install" and its id.
+   Done when the result lists the libraries as installed.
+3. library with action "search" and the name of each thing you will draw, one search per thing.
+   Take the first ready_to_draw value. Done when every thing has an icon reference or stays a shape.
+4. draw the elements with type "icon" and layout. Give each icon a label.
+5. Fix every layout_warning.
+
+Rules
+- The icon shows the product and the label names its job here: icon "S3", label "Uploads bucket".
+- One library per provider in a diagram. Two AWS sets side by side read as two different things.
+- One size for every icon in a diagram. The default 72 suits most. Pass size to change it.
+- With no close match, draw a labeled shape. A wrong icon misleads more than no icon.
+- A search that returns nothing ready_to_draw means the library is not installed yet. Install it, then search again.
+- Some libraries have unnamed items, listed as "item 3". You cannot choose those by name, so use the libraries from "top" unless the user names another.
+- An icon the user drags from their Library panel reaches you as one canvas edit: "Added a drawing of N grouped elements". Leave it where they put it.
+
+Topics in "top": aws, google-cloud, azure, kubernetes, system-design, patterns, logos, people, icons, wireframes, charts, uml, data-structures.`;
+
+const TOPICS = { loop: LOOP, elements: ELEMENTS, diagrams: DIAGRAMS, icons: ICONS, html: HTML };
 
 export function guide(topic = "loop") {
   const text = TOPICS[topic];

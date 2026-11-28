@@ -81,10 +81,10 @@ function readJson(file) {
   }
 }
 
-function writeJson(file, value) {
+function writeJson(file, value, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2));
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2), mode ? { mode } : undefined);
   fs.renameSync(temp, file);
 }
 
@@ -99,11 +99,12 @@ export function loadBoard(boardFile) {
     baseline: sidecar.baseline ?? null,
     checkpoints: sidecar.checkpoints ?? {},
     rounds: sidecar.rounds ?? [],
+    published: sidecar.published ?? null,
   };
 }
 
 /** The scene goes to the `.excalidraw` file. Chat, baseline and checkpoints stay out of the repo. */
-export function saveBoard(boardFile, { elements, files, appState, messages, baseline, checkpoints, rounds = [] }) {
+export function saveBoard(boardFile, { elements, files, appState, messages, baseline, checkpoints, rounds = [], published = null }) {
   const used = new Set(elements.filter((el) => el.type === "image" && el.fileId).map((el) => el.fileId));
   writeJson(boardFile, {
     type: "excalidraw",
@@ -113,5 +114,6 @@ export function saveBoard(boardFile, { elements, files, appState, messages, base
     appState: { gridSize: null, viewBackgroundColor: "#ffffff", ...appState },
     files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))),
   });
-  writeJson(sidecarFile(boardFile), { board: boardFile, messages, baseline, checkpoints, rounds });
+  // The sidecar can hold a published page's update key, so only the owner may read it.
+  writeJson(sidecarFile(boardFile), { board: boardFile, messages, baseline, checkpoints, rounds, published }, 0o600);
 }

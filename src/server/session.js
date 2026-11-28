@@ -45,6 +45,8 @@ export class Session {
     this.appState = loaded.appState;
     this.rounds = loaded.rounds;
     this.roundOpen = false;
+    // The public page made from this board, if any: its address and the key that can change it.
+    this.published = loaded.published;
     this.selection = [];
     this.touched = Date.now();
     this.saveTimer = null;
@@ -92,7 +94,24 @@ export class Session {
       baseline: [...this.board.baseline.values()],
       checkpoints: this.checkpoints,
       rounds: this.rounds,
+      published: this.published,
     });
+  }
+
+  /** The board as an Excalidraw file. */
+  scene() {
+    return {
+      type: "excalidraw",
+      version: 2,
+      source: "drawloop",
+      elements: this.board.list(),
+      appState: { gridSize: null, viewBackgroundColor: "#ffffff", ...this.appState },
+      files: this.board.files,
+    };
+  }
+
+  get title() {
+    return this.name.replace(/\.excalidraw(\.json)?$/i, "");
   }
 
   saveSoon() {

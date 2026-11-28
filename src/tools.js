@@ -32,7 +32,7 @@ export const TOOLS = [
   {
     name: "guide",
     summary: "How to use drawloop. Read it before the first draw.",
-    description: "Returns the guide. Topic 'loop' is the workflow, 'elements' is the element format for draw, 'diagrams' is how to draw one that reads well, 'html' is HTML cards.",
+    description: "Returns the guide. Topic 'loop' is the workflow, 'elements' is the element format for draw, 'diagrams' is how to draw one that reads well, 'icons' is icon libraries and when to use them, 'html' is HTML cards.",
     positional: ["topic"],
     inputSchema: { type: "object", properties: { topic: { type: "string", enum: GUIDE_TOPICS } } },
     run: async (args, context) => ({ text: guide(args.topic) }),
@@ -103,13 +103,14 @@ export const TOOLS = [
     name: "library",
     summary: "Find and install icon libraries: AWS, Azure, Kubernetes, UML and 200 more.",
     description:
-      "Icons from the public Excalidraw library collection. action 'search' finds installed icons and libraries by words. 'install' downloads a library by id from libraries.excalidraw.com. 'list' shows installed libraries. 'items' lists the item names of an installed library. Draw an icon with an element of type 'icon'.",
+      "Icons from the public Excalidraw library collection. action 'top' lists the recommended libraries by topic and what each is for. 'search' finds installed icons and libraries by words. 'install' downloads one library by id, or every recommended library of a topic. 'list' shows installed libraries. 'items' lists the item names of an installed library. Draw an icon with an element of type 'icon'. Read guide topic 'icons' first.",
     positional: ["action", "query"],
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["search", "install", "list", "items"] },
+        action: { type: "string", enum: ["top", "search", "install", "list", "items"] },
         query: { type: "string", description: "Words to search for, such as 'lambda' or 'kubernetes pod'." },
+        topic: { type: "string", description: "With install: a topic from action top, such as 'aws' or 'kubernetes'. Installs every recommended library of that topic." },
         id: { type: "string", description: "Library id from a search result, such as 'childishgirl/aws-architecture-icons'." },
       },
       required: ["action"],
@@ -117,7 +118,7 @@ export const TOOLS = [
     run: async (args) => {
       const byId = args.action === "install" || args.action === "items";
       const id = args.id ?? (byId ? args.query : undefined);
-      return { data: await call("/api/library", { action: args.action, query: byId && !args.id ? undefined : args.query, id }, { timeoutMs: 90000 }) };
+      return { data: await call("/api/library", { action: args.action, query: byId && !args.id ? undefined : args.query, id: args.topic ? undefined : id, topic: args.topic }, { timeoutMs: 180000 }) };
     },
   },
   {
@@ -229,6 +230,37 @@ export const TOOLS = [
       required: ["text"],
     },
     run: async (args, context) => ({ data: await api(context, "/api/reply", { text: args.text, ids: args.ids, options: args.options }) }),
+  },
+  {
+    name: "export",
+    summary: "Write the board to a file: a standalone HTML page, SVG or PNG.",
+    description:
+      "Writes the board to a file on this machine. format 'html' is one self-contained page with pan and zoom that opens in any browser and can be hosted anywhere. 'svg' and 'png' are images. 'excalidraw' is a copy of the board file. html, svg and png need an open browser tab. Returns the file path.",
+    positional: ["format"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        format: { type: "string", enum: ["html", "svg", "png", "excalidraw"], description: "Default html." },
+        out: { type: "string", description: "Where to write the file. Default: next to the board file, with the format's extension." },
+      },
+    },
+    run: async (args, context) => ({ data: await api(context, "/api/export", { format: args.format ?? "html", out: args.out ? path.resolve(String(args.out)) : undefined }, { timeoutMs: 60000 }) }),
+  },
+  {
+    name: "share",
+    summary: "Create a link to the board on another service. Only when the user asks.",
+    description:
+      "Sends the drawing to another service and returns a link. kind 'page' publishes a view-only page on ht-ml.app, public unless password is set, and publishing again updates the same address. 'excalidraw' uploads an encrypted copy to excalidraw.com that anyone with the link can open and edit as their own copy. 'unpublish' takes the page down. 'status' shows what is published. Run page or excalidraw only when the user asked for a link: the drawing leaves this machine. page needs an open browser tab.",
+    positional: ["kind"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["page", "excalidraw", "unpublish", "status"] },
+        password: { type: "string", description: "With page: readers need this password. A page keeps its password once set." },
+      },
+      required: ["kind"],
+    },
+    run: async (args, context) => ({ data: await api(context, "/api/share", { kind: args.kind, password: args.password }, { timeoutMs: 90000 }) }),
   },
   {
     name: "checkpoint",

@@ -124,3 +124,9 @@ export const CheckIcon = () => (
     <path d="m4.5 10.5 3.5 3.5 7.5-8" />
   </Svg>
 );
+
+export const ShareIcon = () => (
+  <Svg size={14}>
+    <path d="M10 12.5V3.5M6.5 6.5 10 3l3.5 3.5M4.5 10.5v5h11v-5" />
+  </Svg>
+);

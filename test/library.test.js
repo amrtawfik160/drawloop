@@ -105,3 +105,21 @@ test("layout gives an icon room for its drawing and caption", async () => {
   assert.ok(q.x + q.width < s.x, "the icons do not touch");
   assert.deepEqual(lintBoard(board.list()), []);
 });
+
+test("the catalog lists each library once, under a known id shape, with items an agent can name", async () => {
+  const { CATALOG, catalogFor, topicLibraries } = await import("../src/server/catalog.js");
+  const ids = CATALOG.flatMap((entry) => entry.libraries.map((lib) => lib.id));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(new Set(CATALOG.map((entry) => entry.topic)).size, CATALOG.length);
+  for (const entry of CATALOG) {
+    assert.ok(entry.use_for.length > 10, entry.topic);
+    for (const lib of entry.libraries) {
+      assert.match(lib.id, /^[\w.-]+\/[\w.-]+$/);
+      assert.ok(lib.items > 0 && lib.examples.length > 0, `${lib.id} has examples`);
+    }
+  }
+  assert.deepEqual(catalogFor("kubernetes").map((entry) => entry.topic), ["kubernetes"]);
+  assert.ok(catalogFor("lambda").some((entry) => entry.topic === "aws"));
+  assert.ok(topicLibraries("AWS").includes("childishgirl/aws-architecture-icons"));
+  assert.equal(topicLibraries("nonsense"), null);
+});

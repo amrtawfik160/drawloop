@@ -104,6 +104,8 @@ The MCP tools and the CLI commands have the same names and arguments.
 | `focus` | Scrolls your view to elements |
 | `poll` | Waits for your next Send and returns your notes, images and edits |
 | `reply` | Posts a message from the agent in the chat. `options` adds answer buttons |
+| `export` | Writes the board to a file: a standalone HTML page, SVG or PNG |
+| `share` | Creates a link on another service: an Excalidraw link or a public page |
 | `checkpoint` | Saves, restores or lists named copies of the board |
 | `save` | Writes the board to a `.excalidraw` file |
 
@@ -136,17 +138,36 @@ Frames wrap their members, shapes grow to fit their labels, and arrows take righ
 The public [Excalidraw library collection](https://libraries.excalidraw.com) has more than 200 libraries: AWS, Azure, Google Cloud, Kubernetes, UML, network gear, people, devices and more. An agent can search it, install a library and draw its icons by name.
 
 ```sh
+drawloop library top                    # recommended libraries by topic
+drawloop library install --topic aws    # every recommended library for a topic
 drawloop library search "lambda"
-drawloop library install childishgirl/aws-architecture-icons
 drawloop draw --layout right '[
   {"id":"api","type":"icon","icon":"childishgirl/aws-architecture-icons/API Gateway","label":"Public API"},
   {"id":"fn","type":"icon","icon":"Lambda","label":"Resize images"},
   {"type":"arrow","from":"api","to":"fn","label":"invoke"}]'
 ```
 
+- `library top` lists 13 topics: aws, google-cloud, azure, kubernetes, system-design, patterns, logos, people, icons, wireframes, charts, uml and data-structures. Every library in it was checked to have named items, so an agent can pick an icon by name.
+- `drawloop guide icons` tells the agent when an icon beats a plain shape and how to pick one.
 - An icon behaves like a shape. Arrows attach to it, layout places it, and it moves as one piece.
 - An installed library also appears in your own Library panel, so you can drag the same icons onto the board.
 - Libraries are downloaded from libraries.excalidraw.com on `install` and kept in `~/.drawloop/libraries`. drawloop ships none of them. Each belongs to its author, named in the result of `install`.
+
+## Share and export
+
+Open "Share or export" in the panel menu, or let the agent do it.
+
+| What | Command | Where the drawing goes |
+| --- | --- | --- |
+| A standalone HTML page with pan and zoom | `drawloop export html` | A file on your machine. It works offline and can be hosted anywhere |
+| SVG or PNG | `drawloop export svg` | A file on your machine |
+| A link that opens in Excalidraw | `drawloop share excalidraw` | An encrypted copy on excalidraw.com. Anyone with the link can open it and edit their own copy. It cannot be deleted |
+| A public view-only page | `drawloop share page` | [ht-ml.app](https://ht-ml.app), a separate hosting service. Anyone with the link can see it |
+
+- `drawloop share page --password <word>` puts the page behind a password.
+- Publishing again updates the same address. `drawloop share unpublish` takes the page down.
+- The HTML page keeps HTML cards live. A PNG, an SVG and an Excalidraw link show them as empty boxes.
+- The agent's guide tells it to run `share` only when you ask for a link.
 
 ## Boards are files, and there can be many
 
@@ -200,7 +221,8 @@ Any reverse proxy works the same way. A request under a hostname that is not in 
 - `look` with an image and `mermaid` need the board open in a browser tab, because Excalidraw does the rendering. `look` as text works with no tab.
 - An HTML card shows as a placeholder box in a PNG.
 - The server listens on your machine only. It has no accounts and no sharing.
-- `library search` and `library install` are the only commands that use the network. They contact libraries.excalidraw.com.
+- The network is used only by `library` (libraries.excalidraw.com) and `share` (excalidraw.com or ht-ml.app), and only when one of them is run.
+- `export` to HTML, SVG or PNG and `share page` need the board open in a browser tab.
 
 ## Credits
 

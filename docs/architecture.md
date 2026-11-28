@@ -69,6 +69,7 @@ An icon is a drawing from an Excalidraw library, made of many elements. `Board.c
 - Anchor and parts share one group id, so Excalidraw moves, resizes and deletes them together when the user acts on any of them.
 - When the agent moves the anchor, `patchIcon` moves the parts by the same amount. A new label, size or drawing replaces the parts and keeps the anchor.
 - `src/server/library.js` reads libraries from `~/.drawloop/libraries`. It reaches the network only in `loadIndex` and `installLibrary`.
+- `src/server/catalog.js` is the curated list behind `library top`. A library is listed only after its file was downloaded and its item names read: `examples` must be real item names, and a library whose items are unnamed stays out, because an agent cannot choose "item 7".
 
 A group of three or more elements that the user adds, such as a library item dragged from the panel, is reported to the agent as one line.
 
@@ -105,6 +106,15 @@ Three more things follow the rule that only a deliberate act by the user reaches
 - Ending. `end` from a tab sets `Conversation.ended`. A waiting poll returns `status: "ended"` and so does every later poll, until the user sends a message.
 
 Images a user attaches are stored under `~/.drawloop/attachments`, named by a hash of their bytes. The upload route requires an `Origin` header, checks the first bytes for PNG, JPEG or WebP and ignores the declared type. A note may name only ids that match that pattern and exist. The agent receives absolute file paths.
+
+## Getting a board out
+
+`src/server/share.js` holds the three ways out. Each one states where the drawing goes, because two of them send it to another service.
+
+- A standalone page. The tab renders the scene to SVG with fonts embedded (`exportSvg` in `web/src/sync.js`) and `buildHtmlPage` wraps it with a small pan and zoom script. Excalidraw draws an HTML card as an empty box, so each card's page is laid over the drawing in a sandboxed frame at the card's position. The file loads nothing from the network.
+- `tidySvg` rounds geometry attributes to two decimals. Excalidraw writes 14 or more. The public host scans pages, read those digit runs as card numbers and refused the page with `Scan failed: payment_card`. Text and embedded fonts are left alone.
+- An Excalidraw link. `encryptScene` compresses and encrypts the scene with a fresh AES-GCM key in Excalidraw's own format, uploads it to `json.excalidraw.com`, and puts the key in the link's fragment, which a browser never sends to a server. A test decrypts a payload to hold the format.
+- A public page on ht-ml.app. The host returns an update key once. It is kept in the board's sidecar, which is written readable by its owner only, so publishing again updates the same address. The host has no delete: `unpublishPage` replaces the page with a notice behind a discarded password, and the next publish makes a new page.
 
 ## Work only a tab can do
 
