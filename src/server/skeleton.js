@@ -374,6 +374,22 @@ function attachedPoint(shape, fixedPoint, gap = ARROW_GAP) {
 }
 
 /**
+ * Move one end of a right-angle route to `target`, taking along every point that lies on the
+ * same straight run as that end, so the run stays straight. Returns the index where the run stops.
+ */
+function slideRun(points, from, step, target, horizontal) {
+  const axis = horizontal ? "y" : "x";
+  const old = points[from][axis];
+  let i = from + step;
+  while (i > 0 && i < points.length - 1 && Math.abs(points[i][axis] - old) < 0.5) {
+    points[i][axis] = target[axis];
+    i += step;
+  }
+  points[from] = { ...target };
+  return i;
+}
+
+/**
  * Keep an elbow arrow's route and only move its two ends to where their shapes are now.
  * A planned route avoids other shapes, so it is worth keeping when a shape moves a little.
  * Returns false when the route cannot stay right-angled this way.
@@ -384,16 +400,43 @@ function slideElbowEnds(element, start, end) {
   const first = attachedPoint(start, element.startBinding.fixedPoint);
   const last = attachedPoint(end, element.endBinding.fixedPoint);
   if (!first || !last) return false;
-  if (points.length === 3 && first.horizontal === last.horizontal) return false;
   const n = points.length - 1;
-  points[0] = first.point;
-  points[n] = last.point;
-  if (first.horizontal) points[1].y = first.point.y;
-  else points[1].x = first.point.x;
-  if (last.horizontal) points[n - 1].y = last.point.y;
-  else points[n - 1].x = last.point.x;
+  const reached = slideRun(points, 0, 1, first.point, first.horizontal);
+  if (reached >= n) {
+    // The whole route is one straight run. It can stay only if both ends still line up.
+    const axis = first.horizontal ? "y" : "x";
+    if (first.horizontal !== last.horizontal || Math.abs(first.point[axis] - last.point[axis]) > 0.5) return false;
+    points[n] = { ...last.point };
+  } else {
+    slideRun(points, n, -1, last.point, last.horizontal);
+  }
   setLinearPoints(element, points);
   return true;
+}
+
+/**
+ * Add a point to a route at `spot` and pad the route so that point is the exact middle one.
+ * Excalidraw draws an arrow's label on the middle point of its path. A layout engine reserves
+ * a clear place for the label somewhere else on the path, and this makes the two agree.
+ * The added points lie on the path, so its shape does not change.
+ */
+export function centerRouteOn(points, spot) {
+  let best = null;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i];
+    const b = points[i + 1];
+    const length2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1;
+    const t = Math.min(0.9, Math.max(0.1, ((spot.x - a.x) * (b.x - a.x) + (spot.y - a.y) * (b.y - a.y)) / length2));
+    const on = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    const distance = Math.hypot(on.x - spot.x, on.y - spot.y);
+    if (!best || distance < best.distance) best = { index: i, on, distance };
+  }
+  const before = points.slice(0, best.index + 1);
+  const after = points.slice(best.index + 1);
+  const between = (from, to, count) => Array.from({ length: count }, (_p, i) => ({ x: from.x + ((to.x - from.x) * (i + 1)) / (count + 1), y: from.y + ((to.y - from.y) * (i + 1)) / (count + 1) }));
+  const lead = between(before[before.length - 1], best.on, Math.max(0, after.length - before.length));
+  const trail = between(best.on, after[0], Math.max(0, before.length - after.length));
+  return [...before, ...lead, best.on, ...trail, ...after];
 }
 
 // Recompute an arrow between the shapes it is bound to.

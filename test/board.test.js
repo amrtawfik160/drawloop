@@ -312,3 +312,38 @@ test("line, bar and pie charts draw, and bad chart data is refused with a reason
   assert.ok(board.iconParts("p").some((el) => el.type === "text" && el.text === "60%"));
   assert.equal(board.get("bad1"), null);
 });
+
+test("a laid-out arrow's label sits on the middle point of its route", async () => {
+  const { centerRouteOn } = await import("../src/server/skeleton.js");
+  const route = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 300, y: 200 }];
+  const padded = centerRouteOn(route, { x: 30, y: 4 });
+  assert.equal(padded.length % 2, 1);
+  assert.deepEqual(padded[(padded.length - 1) / 2], { x: 30, y: 0 }, "the middle point is the label's place, on the route");
+  assert.ok(padded.every((p) => (p.y === 0 && p.x <= 100) || (p.x === 100 && p.y <= 200) || p.y === 200), "every added point lies on the route");
+
+  const board = new Board();
+  await board.drawLaidOut(
+    [
+      { id: "a", type: "rectangle", label: "A" },
+      { id: "b", type: "rectangle", label: "B" },
+      { id: "c", type: "rectangle", label: "C" },
+      { id: "ab", type: "arrow", from: "a", to: "b", label: "first" },
+      { id: "ac", type: "arrow", from: "a", to: "c", label: "second" },
+    ],
+    "right",
+  );
+  for (const id of ["ab", "ac"]) {
+    const arrow = board.get(id);
+    const label = board.labelText(arrow);
+    const middle = arrow.points[(arrow.points.length - 1) / 2];
+    assert.equal(arrow.points.length % 2, 1, `${id} has a middle point`);
+    assert.ok(Math.abs(label.x + label.width / 2 - (arrow.x + middle[0])) < 1 && Math.abs(label.y + label.height / 2 - (arrow.y + middle[1])) < 1, `${id}'s label is centered on it`);
+  }
+  // A small move still keeps every segment horizontal or vertical.
+  const b = board.get("b");
+  board.draw([{ id: "b", y: b.y + 15 }]);
+  for (const id of ["ab", "ac"]) {
+    const { points } = board.get(id);
+    for (let i = 1; i < points.length; i += 1) assert.ok(Math.abs(points[i][0] - points[i - 1][0]) < 0.01 || Math.abs(points[i][1] - points[i - 1][1]) < 0.01, `${id} segment ${i} stays straight`);
+  }
+});

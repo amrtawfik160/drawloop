@@ -190,7 +190,9 @@ export function topLibraries(query = "") {
 export async function searchLibraries(query) {
   const words = lower(query).split(" ").filter(Boolean);
   if (!words.length) throw new Error("query is required");
-  const matches = (text) => words.every((word) => lower(text).includes(word));
+  // A word matches at the start of a word, so "ecr" finds ECR and not "secret".
+  const starts = words.map((word) => new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  const matches = (text) => starts.every((pattern) => pattern.test(lower(text)));
 
   const ready = [];
   for (const id of installedIds()) {

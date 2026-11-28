@@ -3,6 +3,7 @@
 import { DEFAULT_CHART_SIZE } from "./chart.js";
 import { DEFAULT_ICON_SIZE, findIcon, iconFootprint } from "./library.js";
 import {
+  centerRouteOn,
   ARROW_GAP,
   LINEAR_TYPES,
   SHAPE_TYPES,
@@ -39,12 +40,12 @@ function options(direction, plain = false) {
   return {
     ...base,
     "elk.edgeLabels.inline": "true",
-    "elk.spacing.nodeNode": "56",
+    "elk.spacing.nodeNode": "48",
     "elk.spacing.edgeNode": "28",
     "elk.spacing.edgeEdge": "18",
     "elk.spacing.edgeLabel": "8",
     "elk.spacing.componentComponent": "70",
-    "elk.layered.spacing.nodeNodeBetweenLayers": "72",
+    "elk.layered.spacing.nodeNodeBetweenLayers": "60",
     "elk.layered.spacing.edgeNodeBetweenLayers": "30",
   };
 }
@@ -219,9 +220,12 @@ export async function planLayout(board, skeletons, direction = "right", origin =
     // ELK ends an edge on the shape's border. Excalidraw arrows stop a few pixels short of it.
     points[0] = pullOut(points[0], points[1]);
     points[points.length - 1] = pullOut(points[points.length - 1], points[points.length - 2]);
+    // Put the label where the layout kept room for it, clear of the other arrows.
+    const label = result.labels?.[0];
+    const placed = label ? centerRouteOn(points, { x: anchor.x + base.x + label.x + label.width / 2, y: anchor.y + base.y + label.y + label.height / 2 }) : points;
     edge.skeleton.from = edge.from;
     edge.skeleton.to = edge.to;
-    edge.skeleton.route = points;
+    edge.skeleton.route = placed;
   }
 
   // A block that grew pushes what sits below it or to its right, so nothing ends up underneath.
