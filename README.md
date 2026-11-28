@@ -43,6 +43,8 @@ npm install      # also builds the web app
 npm link         # puts `drawloop` on your PATH
 ```
 
+To run it without cloning, replace `drawloop` with `npx -y github:amrtawfik160/drawloop` in any command below. The first run takes about half a minute while it builds.
+
 ## Connect your agent
 
 Use either way. Both drive the same board with the same operations.
