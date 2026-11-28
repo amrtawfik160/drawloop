@@ -58,7 +58,9 @@ export function lintBoard(elements) {
     const room = Math.max(20, (shape.width - 10) * factor);
     const need = measureText(label.originalText ?? label.text, label.fontSize, label.fontFamily, room);
     if (need.height > shape.height * factor - 6) {
-      warnings.push(`Label of ${nameOf(shape, map)} does not fit: it needs about ${need.width + 30}x${need.height + 24}`);
+      warnings.push(
+        `Label of ${nameOf(shape, map)} does not fit in ${round(shape.width)}x${round(shape.height)}: make it at least ${Math.ceil((need.width + 30) / factor)}x${Math.ceil((need.height + 14) / factor)}`,
+      );
     }
   }
   for (let i = 0; i < solids.length; i += 1) {
@@ -72,6 +74,13 @@ export function lintBoard(elements) {
       }
     }
   }
+  const frames = elements.filter((el) => el.type === "frame");
+  for (let i = 0; i < frames.length; i += 1) {
+    for (let j = i + 1; j < frames.length; j += 1) {
+      if (inside(frames[i], frames[j]) || inside(frames[j], frames[i])) continue;
+      if (overlapArea(frames[i], frames[j]) > 0) warnings.push(`${nameOf(frames[i], map)} and ${nameOf(frames[j], map)} overlap. Move one, or pass both with layout to draw`);
+    }
+  }
   for (const line of elements.filter((el) => LINEAR_TYPES.has(el.type))) {
     const points = absolutePoints(line);
     const ends = new Set([line.startBinding?.elementId, line.endBinding?.elementId]);
@@ -79,6 +88,17 @@ export function lintBoard(elements) {
       (shape) => !ends.has(shape.id) && points.some((p, i) => i > 0 && segmentHitsBox(points[i - 1], p, shape)),
     );
     if (crossed) warnings.push(`${nameOf(line, map)} passes through ${nameOf(crossed, map)}`);
+    const label = (line.boundElements ?? []).map((b) => map.get(b.id)).find((el) => el?.type === "text");
+    if (label && points.length >= 2) {
+      const first = points[0];
+      const last = points[points.length - 1];
+      const length = Math.hypot(last.x - first.x, last.y - first.y);
+      const horizontal = Math.abs(last.x - first.x) >= Math.abs(last.y - first.y);
+      const needed = (horizontal ? label.width : label.height) + 50;
+      if (length < needed) {
+        warnings.push(`Label of ${nameOf(line, map)} hides the arrow: it is ${round(length)} long and needs ${round(needed)}. Move the shapes apart or shorten the label`);
+      }
+    }
   }
   return warnings.slice(0, 30);
 }

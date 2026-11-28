@@ -36,6 +36,18 @@ Rules that follow from this:
 - Z-order is the fractional `index` string on each element, sorted as plain strings. The server gives new elements indices above the current top, so tabs agree on order with no extra message.
 - Deleted elements stay in memory as tombstones with `isDeleted: true`. A tab needs the tombstone to learn about the deletion. Tombstones are left out of the saved file.
 
+## Layout
+
+`draw` with `layout` runs `src/server/layout.js` before the normal draw. It builds an ELK graph from the call: frames are groups, shapes are nodes with the size they will have once drawn, arrows are edges, and an arrow label is an inline edge label so ELK leaves room for it. ELK's positions and routes are written back into the short form as `x`, `y`, `width`, `height` and `route`, and the normal draw takes over.
+
+Rules:
+
+- Only elements in the call without `x` and `y` are laid out. Everything else on the board stays put.
+- A laid-out arrow is an Excalidraw elbow arrow with a `fixedPoint` on each shape. Excalidraw reroutes elbow arrows itself when the user drags a shape. When the agent moves a shape, `routeLinear` reroutes with the simpler `elbowRoute`, and arrows whose two ends moved by the same amount only slide.
+- An arrow that arrives with a `route` keeps it. Without that exemption the reroute for moved shapes would overwrite ELK's route in the same draw.
+- When an existing group is laid out again and grows, elements below or right of its old bounds shift by the growth, so the group never lands on top of its neighbors.
+- ELK 0.9 crashes when `considerModelOrder` is set on a nested group. It is set on the root only, which is enough to keep groups in the order the agent listed them. If ELK still throws, the layout is retried with plain options.
+
 ## The baseline
 
 The server keeps a second copy of the scene called the baseline: the scene as the agent last knew it.

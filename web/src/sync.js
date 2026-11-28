@@ -116,7 +116,7 @@ export class BoardSync {
         this.handlers.onPending(message);
         break;
       case "focus":
-        this.focus(message.ids);
+        this.handlers.onAgentChange(this.focus(message.ids));
         break;
       case "export":
       case "mermaid":
@@ -179,6 +179,7 @@ export class BoardSync {
     api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
     if (actor !== "agent") return;
     const live = remote.filter((el) => !el.isDeleted);
+    if (live.length) this.handlers.onAgentChange(live.filter((el) => !el.containerId).map((el) => el.id));
     if (wasEmpty && live.length) api.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.85, animate: true });
     else if (this.handlers.shouldFollow() && live.length) {
       api.scrollToContent(live, { fitToViewport: true, viewportZoomFactor: 0.7, animate: true });
@@ -223,18 +224,19 @@ export class BoardSync {
     this.send({ type: "patch", elements });
   }
 
-  focus(ids, select = false) {
+  /** Scroll and zoom to these elements, or to the whole drawing. Returns the ids that are on the board. */
+  focus(ids) {
     const api = this.api;
-    if (!api) return;
+    if (!api) return [];
     const wanted = new Set(ids ?? []);
     const targets = api.getSceneElements().filter((el) => wanted.has(el.id));
-    api.scrollToContent(targets.length ? targets : undefined, { fitToViewport: true, viewportZoomFactor: targets.length ? 0.6 : 0.85, animate: true });
-    if (select && targets.length) {
-      api.updateScene({
-        appState: { selectedElementIds: Object.fromEntries(targets.map((el) => [el.id, true])) },
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-    }
+    api.scrollToContent(targets.length ? targets : undefined, {
+      fitToViewport: true,
+      viewportZoomFactor: 0.82,
+      maxZoom: 1.4,
+      animate: true,
+    });
+    return targets.map((el) => el.id);
   }
 
   /** Work the server asks of a tab because it needs Excalidraw: PNG export and Mermaid conversion. */

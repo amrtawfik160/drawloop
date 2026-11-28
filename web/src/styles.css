@@ -1,4 +1,7 @@
-/* The chat takes its look from Excalidraw: the same violet, the same soft panels, the same UI font. */
+/*
+ * The chat takes its look from Excalidraw: the same violet, soft panels and UI font.
+ * Violet means the agent. Sticky-note yellow means "not sent yet" and is used for nothing else.
+ */
 .dl-app {
   --dl-bg: #ffffff;
   --dl-surface: #f4f4f9;
@@ -9,8 +12,12 @@
   --dl-primary-hover: #5753d0;
   --dl-primary-ink: #ffffff;
   --dl-tint: #ecebff;
+  --dl-sticky: #fff3bf;
+  --dl-sticky-line: #f2c94c;
+  --dl-sticky-ink: #5c4a00;
   --dl-ok: #2f9e44;
-  --dl-shadow: 0 1px 4px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.08);
+  --dl-shadow: 0 1px 4px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.1);
+  --dl-chat-width: 392px;
   display: flex;
   height: 100dvh;
   width: 100vw;
@@ -30,8 +37,11 @@
   --dl-primary-hover: #bbb8ff;
   --dl-primary-ink: #17171c;
   --dl-tint: #38376a;
+  --dl-sticky: #453a10;
+  --dl-sticky-line: #8a7422;
+  --dl-sticky-ink: #ffe9a6;
   --dl-ok: #69db7c;
-  --dl-shadow: 0 1px 4px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.4);
+  --dl-shadow: 0 1px 4px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.45);
 }
 
 .dl-app *,
@@ -55,12 +65,88 @@
 
 .dl-app button:focus-visible,
 .dl-app textarea:focus-visible,
-.dl-app summary:focus-visible {
+.dl-app summary:focus-visible,
+.dl-app a:focus-visible {
   outline: 2px solid var(--dl-primary);
   outline-offset: 2px;
 }
 
-/* Button in Excalidraw's top bar that reopens the chat. */
+/* ---- on the canvas ------------------------------------------------------ */
+
+.dl-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dl-mark {
+  position: absolute;
+  border-radius: 12px;
+}
+
+.dl-mark-agent {
+  border: 2px solid var(--dl-primary);
+  background: color-mix(in srgb, var(--dl-primary) 7%, transparent);
+  animation: dl-mark-fade 2.8s ease-out forwards;
+}
+
+.dl-mark-hover {
+  border: 2px dashed var(--dl-primary);
+  background: color-mix(in srgb, var(--dl-primary) 9%, transparent);
+}
+
+.dl-mark-flag {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 1px 9px 2px;
+  border-radius: 8px 8px 8px 0;
+  background: var(--dl-primary);
+  color: var(--dl-primary-ink);
+  font: 14px/1.3 Excalifont, Assistant, sans-serif;
+  white-space: nowrap;
+}
+
+@keyframes dl-mark-fade {
+  0% {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  10% {
+    opacity: 1;
+    transform: none;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.dl-note-pill {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px 999px 999px 4px;
+  background: var(--dl-primary);
+  color: var(--dl-primary-ink) !important;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--dl-shadow);
+  pointer-events: auto;
+}
+
+.dl-note-pill:hover {
+  background: var(--dl-primary-hover);
+}
+
 .dl-toggle {
   position: relative;
   display: inline-flex;
@@ -86,14 +172,55 @@
   right: -3px;
   width: 10px;
   height: 10px;
+  border: 2px solid var(--dl-bg);
   border-radius: 50%;
   background: #f03e3e;
-  border: 2px solid var(--dl-bg);
+}
+
+.dl-toast {
+  position: absolute;
+  top: 64px;
+  right: 16px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(340px, calc(100% - 32px));
+  padding: 10px 8px 10px 12px;
+  border: 1px solid var(--dl-line);
+  border-radius: 12px;
+  background: var(--dl-bg);
+  box-shadow: var(--dl-shadow);
+}
+
+.dl-toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the panel ---------------------------------------------------------- */
+
+.dl-resizer {
+  flex: 0 0 7px;
+  margin: 0 -3px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.dl-resizer:hover,
+.dl-resizer:active {
+  background: color-mix(in srgb, var(--dl-primary) 35%, transparent);
 }
 
 .dl-chat {
   display: flex;
-  flex: 0 0 380px;
+  flex: 0 0 var(--dl-chat-width);
   flex-direction: column;
   min-width: 0;
   height: 100%;
@@ -104,7 +231,7 @@
 .dl-chat-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 10px 10px 10px 16px;
   border-bottom: 1px solid var(--dl-line);
 }
@@ -118,8 +245,7 @@
 
 .dl-chat-title strong {
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 700;
+  font: 19px/1.25 Excalifont, Assistant, sans-serif;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -139,8 +265,16 @@
   background: var(--dl-muted);
 }
 
+.dl-presence-listening {
+  color: var(--dl-ok);
+}
+
 .dl-presence-listening i {
   background: var(--dl-ok);
+}
+
+.dl-presence-working {
+  color: var(--dl-primary);
 }
 
 .dl-presence-working i {
@@ -157,8 +291,10 @@
 .dl-follow,
 .dl-icon-button {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   height: 32px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -187,11 +323,13 @@
   color: var(--dl-primary) !important;
 }
 
+/* ---- messages ----------------------------------------------------------- */
+
 .dl-messages {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   margin: 0;
   padding: 16px;
   overflow-y: auto;
@@ -201,40 +339,103 @@
 
 .dl-empty {
   margin: auto 0;
-  padding: 0 8px;
+  padding: 0 6px;
   color: var(--dl-muted);
-  text-align: center;
 }
 
 .dl-empty strong {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 10px;
   color: var(--dl-ink);
-  font-size: 16px;
+  font: 22px/1.2 Excalifont, Assistant, sans-serif;
 }
 
-.dl-empty p {
-  margin: 0 0 6px;
+.dl-empty ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.dl-empty li {
+  margin-bottom: 6px;
+  padding-left: 2px;
   text-wrap: pretty;
+}
+
+.dl-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--dl-surface);
+  font-size: 13px;
+}
+
+.dl-connect button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--dl-line);
+  border-radius: 8px;
+  background: var(--dl-bg);
+  text-align: left;
+}
+
+.dl-connect code {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dl-ink);
+  font: 12px/1.4 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.dl-copied {
+  color: var(--dl-ok);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .dl-message {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-width: 88%;
+  max-width: 92%;
 }
 
 .dl-mine {
+  flex-direction: column;
   align-self: flex-end;
   align-items: flex-end;
+  gap: 3px;
 }
 
 .dl-theirs {
   align-self: flex-start;
+  gap: 8px;
+}
+
+.dl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dl-avatar {
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: var(--dl-primary);
+  color: var(--dl-primary-ink);
 }
 
 .dl-bubble {
+  min-width: 0;
   padding: 8px 12px;
   border-radius: 14px;
   background: var(--dl-surface);
@@ -247,24 +448,66 @@
 }
 
 .dl-theirs .dl-bubble {
-  border-bottom-left-radius: 4px;
+  border-top-left-radius: 4px;
 }
 
 .dl-queued .dl-bubble {
-  border: 1px dashed var(--dl-primary);
-  background: transparent;
+  border: 1px solid var(--dl-sticky-line);
+  background: var(--dl-sticky);
+  color: var(--dl-sticky-ink);
+}
+
+.dl-bubble > :first-child {
+  margin-top: 0;
+}
+
+.dl-bubble > :last-child {
+  margin-bottom: 0;
 }
 
 .dl-bubble p {
-  margin: 0;
+  margin: 0 0 8px;
   white-space: pre-wrap;
+}
+
+.dl-bubble ul,
+.dl-bubble ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.dl-bubble li {
+  margin-bottom: 3px;
+}
+
+.dl-bubble a {
+  color: var(--dl-primary);
+}
+
+.dl-bubble code,
+.dl-bubble pre {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--dl-ink) 9%, transparent);
+  font: 12.5px/1.45 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
 }
 
 .dl-bubble code {
   padding: 1px 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--dl-ink) 9%, transparent);
-  font: 12.5px/1.4 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+.dl-bubble pre {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.dl-bubble .dl-chips {
+  margin-bottom: 6px;
+}
+
+.dl-theirs .dl-bubble .dl-chips {
+  margin: 8px 0 0;
 }
 
 .dl-edits-tag {
@@ -303,42 +546,85 @@
   font-size: 12.5px;
 }
 
+.dl-working .dl-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+}
+
+.dl-working i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dl-primary);
+  animation: dl-dot 1.2s ease-in-out infinite;
+}
+
+.dl-working i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dl-working i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dl-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* ---- chips -------------------------------------------------------------- */
+
 .dl-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin-bottom: 6px;
 }
 
 .dl-chip {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  border: 1px solid color-mix(in srgb, var(--dl-primary) 35%, transparent);
-  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--dl-primary) 40%, transparent);
+  border-radius: 7px;
   background: var(--dl-bg);
+  color: var(--dl-ink);
   font-size: 12.5px;
 }
 
 .dl-chip-main {
   display: inline-flex;
+  align-items: center;
   gap: 5px;
   min-width: 0;
-  padding: 2px 7px;
+  padding: 2px 8px 2px 6px;
   border: 0;
+  border-radius: 6px;
   background: none;
 }
 
-.dl-chip-kind {
+.dl-chip-main svg {
+  flex: 0 0 auto;
   color: var(--dl-primary);
-  font-weight: 600;
-  white-space: nowrap;
+}
+
+.dl-chip-main:hover {
+  background: var(--dl-tint);
 }
 
 .dl-chip-label {
   overflow: hidden;
-  max-width: 150px;
+  max-width: 170px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -346,7 +632,7 @@
 .dl-chip-x {
   display: inline-flex;
   align-items: center;
-  padding: 3px;
+  padding: 4px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -358,6 +644,13 @@
   color: var(--dl-ink) !important;
 }
 
+.dl-more {
+  color: var(--dl-muted);
+  font-size: 12.5px;
+}
+
+/* ---- composer ----------------------------------------------------------- */
+
 .dl-composer {
   display: flex;
   flex-direction: column;
@@ -366,43 +659,56 @@
   border-top: 1px solid var(--dl-line);
 }
 
-.dl-attached {
-  margin: 0;
-}
-
-.dl-about {
-  color: var(--dl-muted);
-  font-size: 12.5px;
-}
-
 .dl-pending {
+  border: 1px solid var(--dl-sticky-line);
   border-radius: 8px;
-  background: var(--dl-surface);
-  color: var(--dl-muted);
+  background: var(--dl-sticky);
+  color: var(--dl-sticky-ink);
   font-size: 12.5px;
 }
 
 .dl-pending summary {
   padding: 6px 10px;
   border-radius: 8px;
-  color: var(--dl-ink);
+  font-weight: 600;
   cursor: pointer;
 }
 
 .dl-pending ul {
-  max-height: 140px;
+  max-height: 150px;
   margin: 0;
   padding: 0 10px 8px 26px;
   overflow-y: auto;
 }
 
-.dl-composer textarea {
-  width: 100%;
-  min-height: 40px;
-  padding: 9px 12px;
+.dl-pending li {
+  margin-bottom: 2px;
+}
+
+.dl-field {
   border: 1px solid var(--dl-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--dl-bg);
+}
+
+.dl-field:focus-within {
+  border-color: var(--dl-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dl-primary) 22%, transparent);
+}
+
+.dl-attached {
+  padding: 8px 10px 0;
+}
+
+.dl-field textarea {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  outline: 0;
+  background: transparent;
   color: var(--dl-ink);
   font: inherit;
   /* 16px keeps iOS from zooming the page when the field takes focus. */
@@ -411,7 +717,11 @@
   resize: none;
 }
 
-.dl-composer textarea::placeholder {
+.dl-app .dl-field textarea:focus-visible {
+  outline: 0;
+}
+
+.dl-field textarea::placeholder {
   color: var(--dl-muted);
 }
 
@@ -426,14 +736,18 @@
   min-width: 0;
   color: var(--dl-muted);
   font-size: 12px;
+  line-height: 1.3;
 }
 
 .dl-button {
+  display: inline-flex;
   flex: 0 0 auto;
-  height: 34px;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
   padding: 0 12px;
   border: 1px solid var(--dl-line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--dl-bg);
   font-weight: 600;
   white-space: nowrap;
@@ -461,17 +775,21 @@
 
 /* On a phone the chat is a sheet over the lower part of the board. */
 @media (max-width: 760px) {
+  .dl-resizer {
+    display: none;
+  }
+
   .dl-chat {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 20;
     flex-basis: auto;
     height: min(64dvh, 560px);
+    padding-bottom: env(safe-area-inset-bottom);
     border-top: 1px solid var(--dl-line);
     border-left: 0;
     border-radius: 16px 16px 0 0;
     box-shadow: var(--dl-shadow);
-    padding-bottom: env(safe-area-inset-bottom);
   }
 
   .dl-hint {
@@ -484,7 +802,22 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dl-presence-working i {
+  .dl-presence-working i,
+  .dl-working i {
     animation: none;
+  }
+
+  .dl-mark-agent {
+    animation-name: dl-mark-fade-plain;
+  }
+}
+
+@keyframes dl-mark-fade-plain {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }

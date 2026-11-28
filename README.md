@@ -9,7 +9,7 @@ You edit the drawing by hand and write what you want. The agent receives your me
 ## How it works
 
 1. The agent calls `draw`. The shapes appear on your board as it draws.
-2. You change the board. Drag a box, sketch over it, delete an arrow, or select a shape and type a note about it.
+2. You change the board. Drag a box, sketch over it, delete an arrow, or select a shape and press "Note to agent" to write about it.
 3. You press Send. The agent's `poll` returns your notes and your edits as plain sentences.
 4. The agent updates the same shapes in place and replies in the chat.
 
@@ -86,7 +86,7 @@ The MCP tools and the CLI commands have the same names and arguments.
 | --- | --- |
 | `guide` | Prints the workflow and the element format |
 | `open [file]` | Starts the board and returns its URL. With a file, the board is that `.excalidraw` file |
-| `draw` | Adds elements, or changes existing ones by id |
+| `draw` | Adds elements, or changes existing ones by id. `layout` places them automatically |
 | `erase` | Deletes elements by id, or the whole board |
 | `look` | Returns the board as text, and as a PNG with `image` (`--out board.png` in the CLI) |
 | `mermaid` | Converts Mermaid text into editable shapes |
@@ -103,6 +103,22 @@ drawloop draw '[{"id":"api","type":"rectangle","x":100,"y":100,"label":"API"},
                 {"type":"arrow","from":"api","to":"db","label":"SQL"}]'
 drawloop poll --reply "Drew the API and its database."
 ```
+
+## Layout is done for you
+
+An agent placing 50 shapes by coordinates produces clipped labels and arrows through boxes. With `layout`, the agent lists shapes, frames and arrows, and drawloop places them with the ELK layout engine.
+
+```sh
+drawloop draw --layout right '[
+  {"id":"region","type":"frame","name":"us-east-1"},
+  {"id":"clients","type":"rectangle","label":"Clients"},
+  {"id":"api","type":"rectangle","label":"API","frameId":"region"},
+  {"id":"db","type":"ellipse","label":"PostgreSQL","frameId":"region"},
+  {"type":"arrow","from":"clients","to":"api","label":"HTTPS"},
+  {"type":"arrow","from":"api","to":"db","label":"SQL"}]'
+```
+
+Frames wrap their members, shapes grow to fit their labels, and arrows take right-angle routes. Excalidraw reroutes those arrows when you drag a shape. After every draw the agent also gets warnings for anything that still overlaps or hides a label.
 
 ## Boards are files
 

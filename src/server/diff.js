@@ -16,7 +16,26 @@ export function labelOf(element, map) {
   if (element.type === "frame") return element.name ?? "";
   const bound = (element.boundElements ?? []).find((b) => b.type === "text");
   const text = bound ? map.get(bound.id) : null;
-  return text && !text.isDeleted ? (text.originalText ?? text.text ?? "") : "";
+  if (text && !text.isDeleted) return text.originalText ?? text.text ?? "";
+  return TITLED_TYPES.has(element.type) ? innerTitle(element, map) : "";
+}
+
+const TITLED_TYPES = new Set(["rectangle", "ellipse", "diamond"]);
+
+/**
+ * Many diagrams put free text on a box instead of binding a label to it.
+ * The topmost such text inside the box is its title.
+ */
+function innerTitle(shape, map) {
+  let title = null;
+  for (const el of map.values()) {
+    if (el.type !== "text" || el.isDeleted || el.containerId) continue;
+    const cx = el.x + el.width / 2;
+    const cy = el.y + el.height / 2;
+    if (cx < shape.x || cx > shape.x + shape.width || cy < shape.y || cy > shape.y + shape.height) continue;
+    if (!title || el.y < title.y) title = el;
+  }
+  return title ? (title.originalText ?? title.text ?? "") : "";
 }
 
 export function kindOf(element) {

@@ -61,6 +61,13 @@ export const TOOLS = [
           description: 'Elements in short form, such as {"id":"api","type":"rectangle","x":100,"y":100,"label":"API"} or {"type":"arrow","from":"api","to":"db"}.',
           items: { type: "object", additionalProperties: true },
         },
+        layout: {
+          type: "string",
+          enum: ["right", "down", "left", "up"],
+          description: "Lay the diagram out for you in this flow direction. Every element in the call without x and y gets a position, frames wrap their members, and arrows get right-angle routes.",
+        },
+        x: { type: "number", description: "With layout: left edge of the laid-out block. Default: beside the existing content." },
+        y: { type: "number", description: "With layout: top edge of the laid-out block." },
         clear: { type: "boolean", description: "Erase the whole board first." },
       },
       required: ["elements"],
@@ -68,7 +75,7 @@ export const TOOLS = [
     run: async (args) => {
       let elements = args.elements;
       if (elements && !Array.isArray(elements)) elements = Array.isArray(elements.elements) ? elements.elements : [elements];
-      return { data: await call("/api/draw", { elements, clear: args.clear === true }) };
+      return { data: await call("/api/draw", { elements, clear: args.clear === true, layout: args.layout, x: args.x, y: args.y }) };
     },
   },
   {
@@ -143,6 +150,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         reply: { type: "string", description: "A short message for the user, shown in the board's chat before waiting." },
+        reply_ids: { ...idList, description: "Elements the reply is about. The user can click each one to jump to it." },
         timeout_seconds: { type: "number", description: "How long to wait. MCP default 300. The CLI waits with no limit." },
       },
     },
@@ -152,7 +160,7 @@ export const TOOLS = [
       let reply = args.reply;
       for (;;) {
         const chunk = Math.max(0, Math.min(POLL_CHUNK_MS, deadline - Date.now()));
-        const result = await call("/api/poll", { reply, timeout_ms: chunk }, { timeoutMs: chunk + 20000 });
+        const result = await call("/api/poll", { reply, reply_ids: reply ? args.reply_ids : undefined, timeout_ms: chunk }, { timeoutMs: chunk + 20000 });
         reply = undefined;
         if (result.status !== "waiting") return { data: result };
         if (Date.now() >= deadline) {
@@ -168,8 +176,15 @@ export const TOOLS = [
     summary: "Show a message in the board's chat without waiting.",
     description: "Posts a message from you into the chat beside the board and returns at once. Use poll with reply when you will wait for the user afterwards.",
     positional: ["text"],
-    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-    run: async (args) => ({ data: await call("/api/reply", { text: args.text }) }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        ids: { ...idList, description: "Elements the message is about. The user can click each one to jump to it." },
+      },
+      required: ["text"],
+    },
+    run: async (args) => ({ data: await call("/api/reply", { text: args.text, ids: args.ids }) }),
   },
   {
     name: "checkpoint",

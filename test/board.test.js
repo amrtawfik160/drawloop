@@ -143,6 +143,8 @@ test("lint finds overlaps, arrows through shapes and labels that do not fit", ()
     { id: "tiny", type: "rectangle", x: 0, y: 300, width: 60, height: 30, label: "A long label that cannot fit in here" },
     { id: "line", type: "arrow", from: "b", to: "c" },
   ]);
+  const tiny = board.get("tiny");
+  board.applyUserPatch([{ ...tiny, height: 30, version: tiny.version + 1, versionNonce: 1 }]);
   const warnings = lintBoard(board.list()).join("\n");
   assert.match(warnings, /rectangle \(a\) and rectangle \(b\) overlap/);
   assert.match(warnings, /arrow \(line\) passes through rectangle \(mid\)/);
@@ -173,4 +175,60 @@ test("checkpoint restore brings back deleted elements and removes new ones", () 
   assert.ok(board.get("db"));
   assert.equal(board.get("extra"), null);
   assert.equal(board.list().length, saved.length);
+});
+
+test("layout places unplaced elements, sizes frames and routes right-angle arrows", async () => {
+  const board = new Board();
+  const result = await board.drawLaidOut(
+    [
+      { id: "region", type: "frame", name: "us-east-1" },
+      { id: "client", type: "rectangle", label: "Clients" },
+      { id: "api", type: "rectangle", label: "API\nport 8080", frameId: "region" },
+      { id: "db", type: "ellipse", label: "PostgreSQL", frameId: "region" },
+      { id: "in", type: "arrow", from: "client", to: "api", label: "HTTPS" },
+      { id: "sql", type: "arrow", from: "api", to: "db" },
+    ],
+    "right",
+  );
+  assert.deepEqual(result.errors, []);
+  const [region, client, api, db] = ["region", "client", "api", "db"].map((id) => board.get(id));
+  assert.ok(client.x + client.width < api.x && api.x + api.width < db.x, "the flow runs left to right");
+  for (const el of [api, db]) {
+    assert.ok(el.x > region.x && el.y > region.y && el.x + el.width < region.x + region.width && el.y + el.height < region.y + region.height, `${el.id} sits inside its frame`);
+  }
+  const arrow = board.get("in");
+  assert.equal(arrow.elbowed, true);
+  assert.equal(arrow.startBinding.elementId, "client");
+  assert.equal(arrow.endBinding.fixedPoint.length, 2);
+  assert.deepEqual(lintBoard(board.list()), []);
+});
+
+test("a re-laid block that grows pushes what is below it", async () => {
+  const board = new Board();
+  await board.drawLaidOut([{ id: "top", type: "frame", name: "top" }, { id: "a", type: "rectangle", label: "A", frameId: "top" }], "right");
+  const top = structuredClone(board.get("top"));
+  board.draw([{ id: "below", type: "rectangle", x: top.x, y: top.y + top.height + 40, label: "Below" }]);
+  const before = board.get("below").y;
+  await board.drawLaidOut(
+    [{ id: "top" }, { id: "a" }, { id: "b", type: "rectangle", label: "B", frameId: "top" }, { id: "c", type: "rectangle", label: "C", frameId: "top" }, { type: "arrow", from: "a", to: "b" }],
+    "down",
+  );
+  const grown = board.get("top");
+  assert.ok(grown.height > top.height);
+  assert.ok(board.get("below").y > before, "the element below moved down");
+  assert.ok(board.get("below").y >= grown.y + grown.height, "and it no longer sits under the frame");
+});
+
+test("an agent move of two connected shapes slides their arrow", () => {
+  const board = new Board();
+  board.draw([
+    { id: "a", type: "rectangle", x: 0, y: 0, width: 100, height: 60 },
+    { id: "b", type: "rectangle", x: 300, y: 200, width: 100, height: 60 },
+    { id: "ab", type: "arrow", from: "a", to: "b", elbow: true },
+  ]);
+  const route = structuredClone(board.get("ab").points);
+  const x = board.get("ab").x;
+  board.draw([{ id: "a", x: 50 }, { id: "b", x: 350 }]);
+  assert.deepEqual(board.get("ab").points, route);
+  assert.equal(board.get("ab").x, x + 50);
 });

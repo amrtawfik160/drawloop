@@ -9,11 +9,11 @@ const LOOP = `# drawloop: the loop
 drawloop is a live Excalidraw board. You draw on it. The user edits it by hand and writes to you in the chat beside it.
 
 1. open: start or attach to the board. Pass file to keep the diagram as a .excalidraw file in the user's repo. Give the user the url it returns.
-2. draw: add or change elements. The result lists layout_warnings. Fix each one before you move on.
+2. draw: add or change elements. For a diagram of more than a few shapes, pass layout and leave out x and y: drawloop places the shapes, sizes the frames and routes the arrows. The result lists layout_warnings. Fix each one before you move on.
 3. poll: wait for the user. It returns when they press Send, with:
    - messages: what they wrote, and in "about" the elements each message points at.
    - canvas_edits: what they changed on the board by hand since you last received feedback.
-4. Apply the feedback with draw and erase. Then call poll again with reply set to one or two sentences. The reply shows in the chat and poll waits for the next message.
+4. Apply the feedback with draw and erase. Then call poll again with reply set to one or two sentences, and reply_ids set to the elements you changed so the user can jump to them. The reply shows in the chat and poll waits for the next message.
 5. Repeat 3 and 4 until the user says the board is done.
 
 Rules of the board:
@@ -29,9 +29,26 @@ const ELEMENTS = `# drawloop: elements
 
 draw takes an array of elements in a short form. drawloop fills in the rest.
 
+Automatic layout
+  draw with "layout": "right" (or "down", "left", "up") places every element in the call that has no x and y.
+  Frames wrap the elements whose frameId names them. Arrows become right-angle routes that avoid shapes.
+  Shapes, rows and frames keep the order you list them in.
+  {"layout":"right","elements":[
+    {"id":"region","type":"frame","name":"us-east-1"},
+    {"id":"clients","type":"rectangle","label":"Clients"},
+    {"id":"api","type":"rectangle","label":"API\\nport 8080","frameId":"region"},
+    {"id":"db","type":"ellipse","label":"PostgreSQL","frameId":"region"},
+    {"type":"arrow","from":"clients","to":"api","label":"HTTPS"},
+    {"type":"arrow","from":"api","to":"db","label":"SQL"}]}
+  An element with x and y stays where you put it, so give a title its own x and y.
+  To add to a laid-out group, pass the group's frame and members by id only, plus the new elements, with layout again.
+  The group is laid out afresh and whatever sat below or right of it moves to make room.
+
 Shapes: rectangle, ellipse, diamond
   {"id":"api","type":"rectangle","x":100,"y":100,"width":180,"height":80,"label":"API","backgroundColor":"#a5d8ff"}
   Leave out width and height and the shape sizes itself to the label.
+  A shape too small for its label grows to fit. The result lists it under grown_to_fit_label.
+  Use "\\n" in a label for a second line.
 
 Text
   {"type":"text","x":100,"y":40,"text":"Checkout flow","fontSize":28}
@@ -40,6 +57,7 @@ Text
 Arrows and lines
   {"type":"arrow","from":"api","to":"db","label":"SQL"}
   from and to take an element id or a point [x, y]. An arrow between two ids stays attached when either shape moves.
+  "elbow": true makes a right-angle arrow. Excalidraw reroutes it when the user moves either shape.
   points takes absolute waypoints [[x,y],[x,y],...] for a route you choose yourself.
   startArrowhead and endArrowhead: "arrow", "triangle", "dot", "bar" or null.
 
@@ -65,7 +83,7 @@ Updating: pass an existing id with only the fields that change.
 
 Layout that reads well:
 - Give every element you will refer to later a short id of your own.
-- Leave 80 or more between shapes that an arrow connects, so the arrow and its label fit.
+- Without layout, leave 80 or more between shapes that an arrow connects, so the arrow and its label fit.
 - Flow in one direction: left to right, or top to bottom.
 - Palette that matches Excalidraw: blue #a5d8ff, green #b2f2bb, yellow #ffec99, red #ffc9c9, purple #d0bfff, gray #e9ecef.`;
 

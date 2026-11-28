@@ -7,13 +7,17 @@ import {
   asPoint,
   fontId,
   frameElement,
+  growToFit,
   htmlElement,
   labelElement,
   layoutLabel,
+  elbowRoute,
   linearElement,
+  makeElbow,
   measureText,
   normalizeType,
   routeLinear,
+  setElbowRoute,
   setLinearPoints,
   shapeElement,
   textElement,
@@ -44,6 +48,7 @@ export class Board {
       if (element?.id && !element.isDeleted) this.elements.set(element.id, element);
     }
     this.repairIndices();
+    this.grown = new Set();
     this.baseline = new Map();
     for (const element of baseline ?? this.list()) this.baseline.set(element.id, clone(element));
   }
@@ -150,17 +155,23 @@ export class Board {
     const created = [];
     const updated = [];
     const errors = [];
+    this.grown = new Set();
     const input = (Array.isArray(skeletons) ? skeletons : [skeletons]).filter((s) => s && typeof s === "object");
     const isLinear = (s) => LINEAR_TYPES.has(normalizeType(s.type ?? this.elements.get(s.id)?.type));
     const ordered = [...input.filter((s) => !isLinear(s)), ...input.filter(isLinear)];
 
+    // Arrows that arrive with a planned route keep it. Everything else bound to a moved shape follows.
+    const routed = new Set(ordered.filter((s) => Array.isArray(s.route) && s.id).map((s) => s.id));
     const { changed } = this.transaction((tx) => {
-      const moved = new Set();
+      const moved = new Map();
       for (const skeleton of ordered) {
         try {
           const existing = skeleton.id ? this.get(skeleton.id) : null;
           if (existing) {
-            if (this.patch(tx, existing.id, skeleton)) moved.add(existing.id);
+            const from = { x: existing.x, y: existing.y };
+            if (this.patch(tx, existing.id, skeleton) || this.grown.has(existing.id)) {
+              moved.set(existing.id, { dx: existing.x - from.x, dy: existing.y - from.y });
+            }
             updated.push(existing.id);
           } else {
             created.push(this.create(tx, skeleton).id);
@@ -169,9 +180,16 @@ export class Board {
           errors.push({ id: skeleton.id ?? null, error: error.message });
         }
       }
-      for (const id of moved) this.relayoutDependents(tx, id);
+      for (const id of moved.keys()) this.relayoutDependents(tx, id, moved, routed);
     });
-    return { created, updated, errors, changed };
+    const grown = [...this.grown].map((id) => this.get(id)).filter(Boolean);
+    return { created, updated, errors, changed, grown };
+  }
+
+  /** draw, after an automatic layout has given every unplaced element a position and every arrow a route. */
+  async drawLaidOut(skeletons, direction, origin) {
+    const { planLayout } = await import("./layout.js");
+    return this.draw(await planLayout(this, skeletons, direction, origin));
   }
 
   create(tx, skeleton) {
@@ -191,12 +209,25 @@ export class Board {
     if (skeleton.label != null && skeleton.label !== "" && (SHAPE_TYPES.has(type) || type === "arrow")) {
       const label = tx.add(labelElement(element, skeleton.label, skeleton));
       element.boundElements = [...(element.boundElements ?? []), { type: "text", id: label.id }];
+      if (growToFit(element, label)) this.grown.add(element.id);
     }
     return element;
   }
 
   buildLinear(tx, type, skeleton) {
     const element = linearElement(type, skeleton);
+    const planned = Array.isArray(skeleton.route) && skeleton.route.length >= 2;
+    if (type === "arrow" && (planned || skeleton.elbow === true)) {
+      const start = this.resolveEnd(skeleton.from, "from").shape;
+      const end = this.resolveEnd(skeleton.to, "to").shape;
+      if (start && end) {
+        makeElbow(element);
+        this.bind(tx, element, "startBinding", start);
+        this.bind(tx, element, "endBinding", end);
+        setElbowRoute(element, planned ? skeleton.route.map(asPoint) : elbowRoute(start, end), start, end);
+        return element;
+      }
+    }
     if (Array.isArray(skeleton.points) && skeleton.points.length >= 2) {
       // Absolute waypoints.
       setLinearPoints(element, skeleton.points.map(asPoint));
@@ -298,7 +329,11 @@ export class Board {
       else this.unbind(tx, element, side);
       if (end.point) points[index] = end.point;
     }
-    if (skeleton.from !== undefined || skeleton.to !== undefined) {
+    if (skeleton.elbow === true && element.type === "arrow") makeElbow(element);
+    const planned = Array.isArray(skeleton.route) && skeleton.route.length >= 2;
+    if (planned && element.elbowed && element.startBinding && element.endBinding) {
+      setElbowRoute(element, skeleton.route.map(asPoint), this.get(element.startBinding.elementId), this.get(element.endBinding.elementId));
+    } else if (skeleton.from !== undefined || skeleton.to !== undefined || skeleton.elbow === true) {
       setLinearPoints(element, points.length === 2 ? points : [points[0], points[points.length - 1]]);
       routeLinear(element, (id) => this.get(id));
     } else if (!element.startBinding && !element.endBinding) {
@@ -320,6 +355,7 @@ export class Board {
     if (!current) {
       const label = tx.add(labelElement(element, skeleton.label, skeleton));
       element.boundElements = [...(element.boundElements ?? []), { type: "text", id: label.id }];
+      if (growToFit(element, label)) this.grown.add(element.id);
       return;
     }
     const label = tx.change(current.id);
@@ -328,10 +364,11 @@ export class Board {
     if (skeleton.fontFamily !== undefined) label.fontFamily = fontId(skeleton.fontFamily);
     if (skeleton.textColor !== undefined) label.strokeColor = skeleton.textColor;
     layoutLabel(label, element);
+    if (growToFit(element, label)) this.grown.add(element.id);
   }
 
   /** After an agent moves or resizes a shape, keep its label centered and its arrows attached. */
-  relayoutDependents(tx, id) {
+  relayoutDependents(tx, id, moved = new Map(), routed = new Set()) {
     const element = this.get(id);
     if (!element) return;
     for (const bound of element.boundElements ?? []) {
@@ -339,7 +376,20 @@ export class Board {
       if (!dependent) continue;
       if (bound.type === "text") layoutLabel(tx.change(dependent.id), element);
       else if (LINEAR_TYPES.has(dependent.type)) {
+        if (routed.has(dependent.id)) continue;
         const linear = tx.change(dependent.id);
+        // Both ends moved by the same amount: slide the arrow and keep its route.
+        const a = moved.get(linear.startBinding?.elementId);
+        const b = moved.get(linear.endBinding?.elementId);
+        if (a && b && Math.abs(a.dx - b.dx) < 0.5 && Math.abs(a.dy - b.dy) < 0.5) {
+          if (linear.startBinding.elementId === id || linear.startBinding.elementId === linear.endBinding.elementId) {
+            linear.x += a.dx;
+            linear.y += a.dy;
+            const label = this.labelText(linear);
+            if (label) layoutLabel(tx.change(label.id), linear);
+          }
+          continue;
+        }
         if (routeLinear(linear, (other) => this.get(other))) {
           const label = this.labelText(linear);
           if (label) layoutLabel(tx.change(label.id), linear);

@@ -87,8 +87,8 @@ export class Conversation {
     for (const waiter of [...this.waiters]) waiter.cancel();
   }
 
-  agentReply(text) {
-    const entry = this.push({ role: "agent", text: String(text) });
+  agentReply(text, targets = []) {
+    const entry = this.push({ role: "agent", text: String(text), targets });
     for (const message of this.messages) {
       if (message.role === "user" && message.status === "seen") this.update(message, { status: "done" });
     }

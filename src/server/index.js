@@ -190,16 +190,21 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     }
   }
 
-  function userSend(rawNotes) {
+  /** The elements a chat message points at, as the chat shows them. */
+  function targetsOf(ids) {
     const map = state.board.elements;
+    return (Array.isArray(ids) ? ids : [])
+      .map((id) => state.board.get(String(id)))
+      .filter(Boolean)
+      .slice(0, 50)
+      .map((el) => ({ id: el.id, kind: kindOf(el), type: el.type, label: labelOf(el, map).replace(/\s+/g, " ").slice(0, 60) }));
+  }
+
+  function userSend(rawNotes) {
     const notes = (Array.isArray(rawNotes) ? rawNotes : [])
       .map((note) => ({
         text: String(note?.text ?? "").trim().slice(0, 8000),
-        targets: (Array.isArray(note?.targets) ? note.targets : [])
-          .map((id) => state.board.get(id))
-          .filter(Boolean)
-          .slice(0, 50)
-          .map((el) => ({ id: el.id, kind: kindOf(el), label: labelOf(el, map).slice(0, 60) })),
+        targets: targetsOf(note?.targets),
       }))
       .filter((note) => note.text || note.targets.length);
     const edits = pending();
@@ -275,13 +280,22 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     return boardInfo();
   }));
 
-  app.post("/api/draw", route((body) => {
+  app.post("/api/draw", route(async (body) => {
     if (!Array.isArray(body.elements) || !body.elements.length) throw new HttpError(400, "elements must be a non-empty array");
     const cleared = body.clear ? state.board.erase("all") : { erased: [], changed: [] };
-    const { created, updated, errors, changed } = state.board.draw(body.elements);
+    const origin = Number.isFinite(body.x) && Number.isFinite(body.y) ? { x: body.x, y: body.y } : null;
+    const { created, updated, errors, changed, grown } = body.layout
+      ? await state.board.drawLaidOut(body.elements, body.layout, origin)
+      : state.board.draw(body.elements);
     agentWrote([...cleared.changed, ...changed], { drew: created.length, changed: updated.length, erased: cleared.erased.length });
     const warnings = lintBoard(state.board.list());
-    return { created, updated, ...(errors.length ? { errors } : {}), ...(warnings.length ? { layout_warnings: warnings } : {}) };
+    return {
+      created,
+      updated,
+      ...(errors.length ? { errors } : {}),
+      ...(grown.length ? { grown_to_fit_label: grown.map((el) => `${el.id} is now ${Math.round(el.width)}x${Math.round(el.height)} at (${Math.round(el.x)}, ${Math.round(el.y)})`) } : {}),
+      ...(warnings.length ? { layout_warnings: warnings } : {}),
+    };
   }));
 
   app.post("/api/erase", route((body) => {
@@ -329,14 +343,14 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
 
   app.post("/api/reply", route((body) => {
     if (!String(body.text ?? "").trim()) throw new HttpError(400, "text is required");
-    state.conversation.agentReply(body.text);
+    state.conversation.agentReply(body.text, targetsOf(body.ids));
     return { status: "sent", tabs: tabs.size };
   }));
 
   app.post("/api/poll", (req, res) => {
     const body = req.body ?? {};
     const conversation = state.conversation;
-    if (String(body.reply ?? "").trim()) conversation.agentReply(body.reply);
+    if (String(body.reply ?? "").trim()) conversation.agentReply(body.reply, targetsOf(body.reply_ids));
     const timeoutMs = Math.min(Math.max(Number(body.timeout_ms) || 0, 0), 600000);
     let closed = false;
     let cancel = () => {};

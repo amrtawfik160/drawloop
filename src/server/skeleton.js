@@ -181,6 +181,21 @@ export function layoutLabel(textElement, container) {
   return textElement;
 }
 
+/**
+ * Excalidraw grows a container when its text does not fit. Do the same for agent shapes,
+ * around the center so rows and arrows stay aligned. Returns true when the shape grew.
+ */
+export function growToFit(container, textElement) {
+  if (LINEAR_TYPES.has(container.type)) return false;
+  const factor = container.type === "ellipse" ? 0.7 : container.type === "diamond" ? 0.5 : 1;
+  const needed = Math.ceil((textElement.height + 14) / factor);
+  if (needed <= container.height) return false;
+  container.y -= (needed - container.height) / 2;
+  container.height = needed;
+  layoutLabel(textElement, container);
+  return true;
+}
+
 export function labelElement(container, label, skeleton = {}, now = Date.now()) {
   const element = {
     ...baseElement("text", { id: skeleton.labelId }, now),
@@ -311,12 +326,53 @@ export function absolutePoints(element) {
   return (element.points ?? []).map(([px, py]) => ({ x: element.x + px, y: element.y + py }));
 }
 
-// Recompute a straight two-point arrow between the shapes it is bound to.
+/** A right-angle route between two shapes: out of the facing sides, with one jog in the middle. */
+export function elbowRoute(a, b, gap = ARROW_GAP) {
+  const ac = center(a);
+  const bc = center(b);
+  const horizontalGap = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width));
+  const verticalGap = Math.max(b.y - (a.y + a.height), a.y - (b.y + b.height));
+  if (horizontalGap >= verticalGap) {
+    const dir = bc.x >= ac.x ? 1 : -1;
+    const start = { x: dir > 0 ? a.x + a.width + gap : a.x - gap, y: ac.y };
+    const end = { x: dir > 0 ? b.x - gap : b.x + b.width + gap, y: bc.y };
+    if (Math.abs(start.y - end.y) < 1) return [start, end];
+    const mid = (start.x + end.x) / 2;
+    return [start, { x: mid, y: start.y }, { x: mid, y: end.y }, end];
+  }
+  const dir = bc.y >= ac.y ? 1 : -1;
+  const start = { x: ac.x, y: dir > 0 ? a.y + a.height + gap : a.y - gap };
+  const end = { x: bc.x, y: dir > 0 ? b.y - gap : b.y + b.height + gap };
+  if (Math.abs(start.x - end.x) < 1) return [start, end];
+  const mid = (start.y + end.y) / 2;
+  return [start, { x: start.x, y: mid }, { x: end.x, y: mid }, end];
+}
+
+/** Where a point sits on a shape, as the 0 to 1 ratios Excalidraw stores for elbow arrows. */
+export function fixedPointOn(shape, point) {
+  const ratio = (value, origin, size) => Math.min(1, Math.max(0, (value - origin) / Math.max(1, size)));
+  return [ratio(point.x, shape.x, shape.width), ratio(point.y, shape.y, shape.height)];
+}
+
+/** Lay an elbow arrow along absolute points and record where it meets each bound shape. */
+export function setElbowRoute(element, points, start, end) {
+  setLinearPoints(element, points);
+  if (start && element.startBinding) element.startBinding.fixedPoint = fixedPointOn(start, points[0]);
+  if (end && element.endBinding) element.endBinding.fixedPoint = fixedPointOn(end, points[points.length - 1]);
+  return element;
+}
+
+// Recompute an arrow between the shapes it is bound to.
 export function routeLinear(element, lookup) {
   const points = absolutePoints(element);
-  if (points.length !== 2) return false;
   const start = element.startBinding ? lookup(element.startBinding.elementId) : null;
   const end = element.endBinding ? lookup(element.endBinding.elementId) : null;
+  if (element.elbowed) {
+    if (!start || !end) return false;
+    setElbowRoute(element, elbowRoute(start, end), start, end);
+    return true;
+  }
+  if (points.length !== 2) return false;
   if (!start && !end) return false;
   const startTarget = end ? center(end) : points[1];
   const endTarget = start ? center(start) : points[0];
@@ -339,6 +395,16 @@ export function linearElement(type, skeleton, now = Date.now()) {
     endArrowhead: skeleton.endArrowhead === undefined ? (type === "arrow" ? "arrow" : null) : skeleton.endArrowhead,
   };
   if (type === "arrow") element.elbowed = false;
+  return element;
+}
+
+/** Turn an arrow into an Excalidraw elbow arrow: right angles that Excalidraw reroutes when a shape moves. */
+export function makeElbow(element) {
+  element.elbowed = true;
+  element.roundness = null;
+  element.fixedSegments = null;
+  element.startIsSpecial = null;
+  element.endIsSpecial = null;
   return element;
 }
 
