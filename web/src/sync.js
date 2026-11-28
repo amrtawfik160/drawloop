@@ -96,8 +96,10 @@ export class BoardSync {
   }
 
   connect() {
+    // The page address names the board: /b/<key>.
+    const key = /^\/b\/([a-f0-9]+)/.exec(window.location.pathname)?.[1] ?? "";
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${scheme}://${window.location.host}/ws`);
+    const socket = new WebSocket(`${scheme}://${window.location.host}/ws?board=${key}`);
     this.socket = socket;
     socket.onopen = () => this.handlers.onStatus(true);
     socket.onmessage = (event) => this.receive(JSON.parse(event.data));

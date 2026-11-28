@@ -12,6 +12,16 @@ This file holds the rules that the code does not explain by itself, and the reas
 
 The scene is saved to the board's `.excalidraw` file. The chat, the baseline and checkpoints are saved to `~/.drawloop/state/`, so they stay out of the user's repo.
 
+## Many boards
+
+A board is a file, and the server holds one `Session` (`src/server/session.js`) per open file: its scene, chat, tabs, feedback queue, history and timers. `src/server/index.js` only routes to the right session.
+
+- A board's key is the first 16 hex characters of the SHA-1 of its real path. The page lives at `/b/<key>` and its socket is `/ws?board=<key>`.
+- An agent route names the board by file path in `board`. The CLI and the MCP server make the path absolute before sending it, because the server runs in another directory. A call with no board goes to the server's default board.
+- An agent's calls go to the board it opened last. The MCP process remembers it in memory. A CLI command is a new process each time, so `open` writes a pointer under `~/.drawloop/current/`, keyed by the working directory.
+- `rememberBoard` writes the sidecar when a board is first opened. After a restart `/b/<key>` finds its file through that sidecar.
+- Nothing crosses sessions: a patch, a message and a poll each belong to one session. The request map for tab work is shared only because its ids are random.
+
 ## One scene, two writers
 
 Every Excalidraw element has a `version` and a `versionNonce`. The copy with the higher version wins. On equal versions the lower nonce wins. Excalidraw's own collaboration uses this rule, so the tab merges with Excalidraw's `reconcileElements` and the server applies the same rule in `Board.applyUserPatch`.

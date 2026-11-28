@@ -279,10 +279,19 @@ function loadDraft(key) {
   }
 }
 
-function Menu({ follow, ended, onToggleFollow, onEnd }) {
+function Menu({ follow, ended, boardKey, onToggleFollow, onEnd }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [boards, setBoards] = useState([]);
   const ref = useRef(null);
+  // The other boards open on this server, read each time the menu opens.
+  useEffect(() => {
+    if (!open) return;
+    fetch("/api/boards")
+      .then((response) => response.json())
+      .then((result) => setBoards((result.boards ?? []).filter((board) => board.key !== boardKey)))
+      .catch(() => setBoards([]));
+  }, [open, boardKey]);
   useEffect(() => {
     if (!open) return undefined;
     const close = (event) => {
@@ -338,6 +347,18 @@ function Menu({ follow, ended, onToggleFollow, onEnd }) {
               <small>{ended ? "Already ended. Send a message to start again." : "Tells the agent to stop waiting on this board"}</small>
             </span>
           </button>
+          {boards.length ? (
+            <div className="dl-menu-boards">
+              <span>Other boards</span>
+              {boards.slice(0, 8).map((other) => (
+                <a key={other.key} href={`/b/${other.key}`} role="menuitem" title={other.board}>
+                  <i className={`dl-dot dl-presence-${other.presence}`} aria-hidden="true" />
+                  <span>{other.name.replace(/\.excalidraw$/, "")}</span>
+                  <small>{plural(other.elements, "element")}</small>
+                </a>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -552,7 +573,7 @@ export function Chat({
             {PRESENCE[state]}
           </span>
         </div>
-        <Menu follow={follow} ended={ended} onToggleFollow={onToggleFollow} onEnd={onEnd} />
+        <Menu follow={follow} ended={ended} boardKey={board?.key} onToggleFollow={onToggleFollow} onEnd={onEnd} />
       </header>
 
       <div className="dl-tabs" role="tablist">

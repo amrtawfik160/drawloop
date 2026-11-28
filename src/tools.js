@@ -1,9 +1,27 @@
+import path from "node:path";
 import { call, openBrowser } from "./client.js";
 import { GUIDE_TOPICS, guide } from "./guide.js";
+import { readCurrentBoard, writeCurrentBoard } from "./server/persist.js";
 
 const POLL_CHUNK_MS = 100000;
 
 const idList = { type: "array", items: { type: "string" } };
+
+// The board this process opened last. An MCP server keeps it for its whole session. A CLI command
+// is a new process each time, so it reads the pointer that open leaves for the working directory.
+let openedBoard = null;
+
+/**
+ * Which board a call is for: the one named in the call, else the one this agent opened last.
+ * The path is made absolute here, because the server runs in another directory.
+ */
+function boardFor(tool, args) {
+  const named = args.board ?? (tool.name === "open" ? args.file : undefined);
+  if (named) return path.resolve(String(named));
+  return openedBoard ?? process.env.DRAWLOOP_BOARD ?? readCurrentBoard();
+}
+
+const api = (context, route, body = {}, options) => call(route, { ...body, board: context.board }, options);
 
 /**
  * Every agent-facing operation, defined once. The MCP server exposes these as tools and the CLI
@@ -17,23 +35,26 @@ export const TOOLS = [
     description: "Returns the guide. Topic 'loop' is the workflow, 'elements' is the element format for draw, 'diagrams' is how to draw one that reads well, 'html' is HTML cards.",
     positional: ["topic"],
     inputSchema: { type: "object", properties: { topic: { type: "string", enum: GUIDE_TOPICS } } },
-    run: async (args) => ({ text: guide(args.topic) }),
+    run: async (args, context) => ({ text: guide(args.topic) }),
   },
   {
     name: "open",
     summary: "Start or attach to the board and get its URL.",
     description:
-      "Starts the board server if needed and returns the board URL to give the user. Pass file to load a .excalidraw file and save every change back to it. With no file the board lives in ~/.drawloop.",
-    positional: ["file"],
+      "Starts the board server if needed and returns the board's URL to give the user. Pass board to use a .excalidraw file as the board and save every change back to it. Your later calls go to this board. With no board the default one in ~/.drawloop is used.",
+    positional: ["board"],
     inputSchema: {
       type: "object",
       properties: {
-        file: { type: "string", description: "Path to a .excalidraw file. Created on the first change if missing." },
+        board: { type: "string", description: "Path to a .excalidraw file. Created on the first change if missing. Each file is its own board with its own URL and chat." },
         browser: { type: "boolean", description: "Open the URL in the local browser when no tab has the board open. Default true." },
       },
     },
-    run: async (args) => {
-      const board = await call("/api/open", { file: args.file });
+    run: async (args, context) => {
+      const board = await api(context, "/api/open");
+      // Later calls from this agent go to this board unless they name another.
+      openedBoard = board.board;
+      writeCurrentBoard(board.board);
       const opened = board.tabs === 0 && args.browser !== false && openBrowser(board.url);
       return {
         data: {
@@ -72,10 +93,10 @@ export const TOOLS = [
       },
       required: ["elements"],
     },
-    run: async (args) => {
+    run: async (args, context) => {
       let elements = args.elements;
       if (elements && !Array.isArray(elements)) elements = Array.isArray(elements.elements) ? elements.elements : [elements];
-      return { data: await call("/api/draw", { elements, clear: args.clear === true, layout: args.layout, x: args.x, y: args.y }) };
+      return { data: await api(context, "/api/draw", { elements, clear: args.clear === true, layout: args.layout, x: args.x, y: args.y }) };
     },
   },
   {
@@ -84,7 +105,7 @@ export const TOOLS = [
     description: "Deletes the elements with these ids, with their labels. Arrows attached to a deleted shape stay and become unattached. Pass all: true to clear the board.",
     positional: ["ids..."],
     inputSchema: { type: "object", properties: { ids: idList, all: { type: "boolean" } } },
-    run: async (args) => ({ data: await call("/api/erase", { ids: args.ids, all: args.all === true }) }),
+    run: async (args, context) => ({ data: await api(context, "/api/erase", { ids: args.ids, all: args.all === true }) }),
   },
   {
     name: "look",
@@ -103,8 +124,8 @@ export const TOOLS = [
         out: { type: "string", description: "CLI only: write the PNG to this path." },
       },
     },
-    run: async (args) => {
-      const result = await call("/api/look", {
+    run: async (args, context) => {
+      const result = await api(context, "/api/look", {
         ids: args.ids,
         image: args.image === true || Boolean(args.out),
         json: args.json === true,
@@ -130,7 +151,7 @@ export const TOOLS = [
       },
       required: ["source"],
     },
-    run: async (args) => ({ data: await call("/api/mermaid", { source: args.source, x: args.x, y: args.y }, { timeoutMs: 60000 }) }),
+    run: async (args, context) => ({ data: await api(context, "/api/mermaid", { source: args.source, x: args.x, y: args.y }, { timeoutMs: 60000 }) }),
   },
   {
     name: "focus",
@@ -138,7 +159,7 @@ export const TOOLS = [
     description: "Scrolls and zooms the user's board to these elements, or to the whole drawing when ids is empty. Use it to show the user what you changed.",
     positional: ["ids..."],
     inputSchema: { type: "object", properties: { ids: idList } },
-    run: async (args) => ({ data: await call("/api/focus", { ids: args.ids ?? [] }) }),
+    run: async (args, context) => ({ data: await api(context, "/api/focus", { ids: args.ids ?? [] }) }),
   },
   {
     name: "poll",
@@ -155,13 +176,13 @@ export const TOOLS = [
         timeout_seconds: { type: "number", description: "How long to wait. MCP default 300. The CLI waits with no limit." },
       },
     },
-    run: async (args, context = {}) => {
+    run: async (args, context) => {
       const seconds = args.timeout_seconds ?? context.defaultPollSeconds ?? Infinity;
       const deadline = Date.now() + seconds * 1000;
       let reply = args.reply;
       for (;;) {
         const chunk = Math.max(0, Math.min(POLL_CHUNK_MS, deadline - Date.now()));
-        const result = await call("/api/poll", { reply, reply_ids: reply ? args.reply_ids : undefined, reply_options: reply ? args.reply_options : undefined, timeout_ms: chunk }, { timeoutMs: chunk + 20000 });
+        const result = await api(context, "/api/poll", { reply, reply_ids: reply ? args.reply_ids : undefined, reply_options: reply ? args.reply_options : undefined, timeout_ms: chunk }, { timeoutMs: chunk + 20000 });
         reply = undefined;
         if (result.status !== "waiting") return { data: result };
         if (Date.now() >= deadline) {
@@ -186,7 +207,7 @@ export const TOOLS = [
       },
       required: ["text"],
     },
-    run: async (args) => ({ data: await call("/api/reply", { text: args.text, ids: args.ids, options: args.options }) }),
+    run: async (args, context) => ({ data: await api(context, "/api/reply", { text: args.text, ids: args.ids, options: args.options }) }),
   },
   {
     name: "checkpoint",
@@ -198,7 +219,7 @@ export const TOOLS = [
       properties: { action: { type: "string", enum: ["save", "restore", "list"] }, name: { type: "string" } },
       required: ["action"],
     },
-    run: async (args) => ({ data: await call("/api/checkpoint", { action: args.action, name: args.name }) }),
+    run: async (args, context) => ({ data: await api(context, "/api/checkpoint", { action: args.action, name: args.name }) }),
   },
   {
     name: "save",
@@ -206,9 +227,18 @@ export const TOOLS = [
     description: "Writes the board to disk now. Pass file to write a copy to another .excalidraw path. The open board saves itself after every change, so this is for copies.",
     positional: ["file"],
     inputSchema: { type: "object", properties: { file: { type: "string" } } },
-    run: async (args) => ({ data: await call("/api/save", { file: args.file }) }),
+    run: async (args, context) => ({ data: await api(context, "/api/save", { file: args.file ? path.resolve(String(args.file)) : undefined }) }),
   },
 ];
+
+const BOARD_ARGUMENT = { type: "string", description: "Path of the board's .excalidraw file. Default: the board you opened last." };
+
+for (const tool of TOOLS) {
+  if (tool.name === "guide") continue;
+  tool.inputSchema.properties.board ??= BOARD_ARGUMENT;
+  const run = tool.run;
+  tool.run = (args = {}, context = {}) => run(args, { ...context, board: boardFor(tool, args) });
+}
 
 export function findTool(name) {
   return TOOLS.find((tool) => tool.name === name) ?? null;

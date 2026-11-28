@@ -503,6 +503,45 @@
   overflow-wrap: anywhere;
 }
 
+.dl-menu-boards {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dl-line);
+}
+
+.dl-menu-boards > span {
+  display: block;
+  padding: 0 8px 4px;
+  color: var(--dl-muted);
+  font-size: 12px;
+}
+
+.dl-menu-boards a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--dl-ink);
+  text-decoration: none;
+}
+
+.dl-menu-boards a:hover {
+  background: var(--dl-surface);
+}
+
+.dl-menu-boards a span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-menu-boards a small {
+  flex: 0 0 auto;
+}
+
 .dl-menu-check {
   display: inline-flex;
   flex: 0 0 16px;

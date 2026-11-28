@@ -27,9 +27,49 @@ export function resolveBoardFile(file) {
   }
 }
 
+/** A board's short id: the same file always gets the same key, and the key is what a board URL carries. */
+export function boardKey(boardFile) {
+  return createHash("sha1").update(boardFile).digest("hex").slice(0, 16);
+}
+
 function sidecarFile(boardFile) {
-  const hash = createHash("sha1").update(boardFile).digest("hex").slice(0, 16);
-  return path.join(homeDir(), "state", `${hash}.json`);
+  return path.join(homeDir(), "state", `${boardKey(boardFile)}.json`);
+}
+
+/** The board file a key stands for, read from the sidecar written when the board was first opened. */
+export function boardFileForKey(key) {
+  if (!/^[a-f0-9]{16}$/.test(String(key))) return null;
+  const file = path.join(homeDir(), "state", `${key}.json`);
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")).board ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record a newly opened board, so its URL still resolves after the server restarts. */
+export function rememberBoard(boardFile) {
+  const file = sidecarFile(boardFile);
+  if (!fs.existsSync(file)) writeJson(file, { board: boardFile, messages: [], baseline: null, checkpoints: {}, rounds: [] });
+}
+
+/** Which board an agent in this working directory opened last. */
+function pointerFile(cwd) {
+  return path.join(homeDir(), "current", `${createHash("sha1").update(cwd).digest("hex").slice(0, 16)}.txt`);
+}
+
+export function readCurrentBoard(cwd = process.cwd()) {
+  try {
+    return fs.readFileSync(pointerFile(cwd), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCurrentBoard(boardFile, cwd = process.cwd()) {
+  const file = pointerFile(cwd);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, boardFile);
 }
 
 function readJson(file) {

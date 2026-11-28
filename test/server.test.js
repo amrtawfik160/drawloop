@@ -23,9 +23,9 @@ const post = async (route, body = {}, headers = {}) => {
 };
 
 /** A browser tab: a socket that sends the page's own Origin. */
-const openTab = () =>
+const openTab = (key = "") =>
   new Promise((resolve, reject) => {
-    const socket = new WebSocket(`${base.replace("http", "ws")}/ws`, { origin: base });
+    const socket = new WebSocket(`${base.replace("http", "ws")}/ws?board=${key}`, { origin: base });
     const seen = [];
     socket.on("message", (raw) => {
       const message = JSON.parse(raw.toString());
@@ -131,12 +131,58 @@ test("look describes the board and needs a tab only for the image", async () => 
   assert.match(image.body.next_step, /Ask the user to open/);
 });
 
-test("opening another file switches boards and keeps each one's elements", async () => {
+test("two boards on one server stay apart", async () => {
   const other = path.join(home, "repo", "other.excalidraw");
-  const opened = await post("/api/open", { file: other });
+  const opened = await post("/api/open", { board: other });
   assert.equal(opened.body.elements, 0);
-  const back = await post("/api/open", { file: boardFile });
-  assert.equal(back.body.elements, 5);
+  assert.equal(opened.body.board, other);
+  assert.notEqual(opened.body.url, (await post("/api/open", { board: boardFile })).body.url);
+
+  const tabA = await openTab();
+  const tabB = await openTab(opened.body.url.split("/b/")[1]);
+  assert.equal(tabB.init.board.file, other);
+  assert.equal(tabB.init.elements.length, 0);
+  const before = tabA.seen.length;
+
+  // An agent draws on the second board. Only that board's tab hears it.
+  await post("/api/draw", { board: other, elements: [{ id: "solo", type: "rectangle", x: 0, y: 0, label: "Solo" }] });
+  await until(() => tabB.seen.find((m) => m.type === "patch" && m.elements.some((el) => el.id === "solo")), "the patch on the second board");
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  assert.equal(tabA.seen.slice(before).some((m) => m.type === "patch"), false);
+  assert.doesNotMatch((await post("/api/look", {})).body.text, /solo/);
+
+  // Each board has its own waiting agent and its own feedback.
+  const pollA = post("/api/poll", { timeout_ms: 600 });
+  const pollB = post("/api/poll", { board: other, timeout_ms: 4000 });
+  await until(() => tabB.seen.find((m) => m.type === "presence" && m.presence === "listening"), "an agent listening on the second board");
+  tabB.socket.send(JSON.stringify({ type: "send", notes: [{ text: "For the second board only", targets: ["solo"] }] }));
+  assert.equal((await pollB).body.messages[0].text, "For the second board only");
+  assert.equal((await pollA).body.status, "waiting");
+
+  const health = await (await fetch(`${base}/health`)).json();
+  assert.equal(health.boards.length, 2);
+  await post("/api/save", { board: other });
+  assert.ok(JSON.parse(fs.readFileSync(other, "utf8")).elements.some((el) => el.id === "solo"));
+  tabA.socket.close();
+  tabB.socket.close();
+});
+
+test("a board URL resolves, and an unknown one does not", async () => {
+  const { url } = (await post("/api/open", {})).body;
+  assert.match(url, /\/b\/[a-f0-9]{16}$/);
+  const refused = await new Promise((resolve) => {
+    const socket = new WebSocket(`${base.replace("http", "ws")}/ws?board=0123456789abcdef`, { origin: base });
+    socket.on("unexpected-response", (_req, res) => resolve(res.statusCode));
+    socket.on("open", () => resolve("open"));
+    socket.on("error", () => {});
+  });
+  assert.equal(refused, 404);
+  // The page itself is served only when the web app is built. Unbuilt checkouts answer 503.
+  const root = await fetch(`${base}/`, { redirect: "manual" });
+  assert.ok([302, 503].includes(root.status));
+  const page = await fetch(url);
+  assert.ok([200, 503].includes(page.status), `board page answered ${page.status}`);
+  assert.equal((await fetch(`${base}/b/0123456789abcdef`)).status === 200, false);
 });
 
 test("an agent question with options comes back with the chosen answer", async () => {

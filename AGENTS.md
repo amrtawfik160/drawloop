@@ -5,6 +5,7 @@ For agents changing this repo. To use drawloop as a tool, run `drawloop guide`.
 ## Who owns what
 
 - `src/guide.js` owns everything an agent is told about using drawloop. The skill, the README and MCP instructions point at it. Change guidance there.
+- `src/server/session.js` owns everything that belongs to one board. `src/server/index.js` only finds the session and calls it. State added to the server goes on the session unless every board shares it.
 - `src/tools.js` owns the agent operations. The CLI and the MCP server both read this one table, so a new operation is one entry there plus a route in `src/server/index.js`.
 - [docs/architecture.md](docs/architecture.md) owns the sync rules and the reasons behind them. Read it before touching `src/server/board.js`, `src/server/diff.js` or `web/src/sync.js`.
 - `README.md` owns what users are promised.

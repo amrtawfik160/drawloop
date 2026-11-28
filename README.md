@@ -95,7 +95,7 @@ The MCP tools and the CLI commands have the same names and arguments.
 | Command | What it does |
 | --- | --- |
 | `guide` | Prints the workflow and the element format |
-| `open [file]` | Starts the board and returns its URL. With a file, the board is that `.excalidraw` file |
+| `open [board]` | Opens a board and returns its URL. The board is that `.excalidraw` file |
 | `draw` | Adds elements, or changes existing ones by id. `layout` places them automatically |
 | `erase` | Deletes elements by id, or the whole board |
 | `look` | Returns the board as text, and as a PNG with `image` (`--out board.png` in the CLI) |
@@ -130,9 +130,15 @@ drawloop draw --layout right '[
 
 Frames wrap their members, shapes grow to fit their labels, and arrows take right-angle routes. Excalidraw reroutes those arrows when you drag a shape. After every draw the agent also gets warnings for anything that still overlaps or hides a label.
 
-## Boards are files
+## Boards are files, and there can be many
 
-`drawloop open docs/architecture.excalidraw` makes that file the board. Every change by you or the agent is saved to it, so the diagram lives in your repo and opens in Excalidraw or the Excalidraw plugin for Obsidian or VS Code.
+`drawloop open docs/architecture.excalidraw` makes that file a board. Every change by you or the agent is saved to it, so the diagram lives in your repo and opens in Excalidraw or the Excalidraw plugin for Obsidian or VS Code.
+
+One server holds any number of boards. Each file has its own URL, its own chat and its own waiting agent, so two agents in two projects never see each other's board.
+
+- An agent's calls go to the board it opened last. `--board <file>` (or `board` over MCP) sends one call to another board.
+- The panel menu lists the other open boards.
+- `drawloop status` lists every board with its URL.
 
 The chat stays out of the repo, in `~/.drawloop/state`.
 
@@ -154,15 +160,27 @@ The page runs in a sandboxed frame. You can move, resize and annotate it like an
 | `DRAWLOOP_PORT` | `4747` | Port of the board server |
 | `DRAWLOOP_HOME` | `~/.drawloop` | Where the default board, the chat and the server log are kept |
 | `DRAWLOOP_ALLOWED_HOSTS` | none | Extra hostnames the server answers to, comma separated. Needed behind a reverse proxy or tunnel |
-| `DRAWLOOP_URL` | none | The board URL to give the user when it differs from the local one |
+| `DRAWLOOP_URL` | none | The base URL to give the user when it differs from the local one |
+| `DRAWLOOP_BOARD` | none | The board an agent uses when it has not opened one |
 | `DRAWLOOP_NO_OPEN` | unset | Set to `1` to stop `open` from launching a browser |
 | `DRAWLOOP_NO_AUTOSTART` | unset | Set to `1` to stop tools from starting the server |
+
+## Open the board from another device
+
+The server listens on your machine only. To reach it from a phone or another computer on your Tailscale network, proxy it and tell drawloop its outside name:
+
+```sh
+tailscale serve --bg --https=4747 http://127.0.0.1:4747
+DRAWLOOP_ALLOWED_HOSTS=my-machine.my-tailnet.ts.net \
+DRAWLOOP_URL=https://my-machine.my-tailnet.ts.net:4747/ drawloop serve
+```
+
+Any reverse proxy works the same way. A request under a hostname that is not in `DRAWLOOP_ALLOWED_HOSTS` is refused.
 
 ## Limits
 
 - `look` with an image and `mermaid` need the board open in a browser tab, because Excalidraw does the rendering. `look` as text works with no tab.
 - An HTML card shows as a placeholder box in a PNG.
-- The server holds one board at a time. `open` with another file switches to it.
 - The server listens on your machine only. It has no accounts and no sharing.
 
 ## Credits

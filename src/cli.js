@@ -117,7 +117,7 @@ async function runTool(tool, argv) {
 async function serve(argv) {
   const flags = parseArgs({ inputSchema: { properties: { port: { type: "number" }, file: { type: "string" } } }, positional: ["file"] }, argv);
   const server = await startServer({ port: flags.port ?? serverPort(), file: flags.file });
-  console.log(`drawloop ${VERSION} board at ${server.url}`);
+  console.log(`drawloop ${VERSION} at ${server.url}`);
   const stop = () => server.close().then(() => process.exit(0));
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

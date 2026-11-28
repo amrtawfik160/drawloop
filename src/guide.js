@@ -8,7 +8,7 @@ const LOOP = `# drawloop: the loop
 
 drawloop is a live Excalidraw board. You draw on it. The user edits it by hand and writes to you in the chat beside it.
 
-1. open: start or attach to the board. Pass file to keep the diagram as a .excalidraw file in the user's repo. Give the user the url it returns.
+1. open: start or attach to a board. Pass board to keep the diagram as a .excalidraw file in the user's repo. Give the user the url it returns. Each file is its own board with its own url and chat, and your later calls go to the board you opened.
 2. draw: add or change elements. For a diagram of more than a few shapes, pass layout and leave out x and y: drawloop places the shapes, sizes the frames and routes the arrows. The result lists layout_warnings. Fix each one before you move on.
 3. poll: wait for the user. It returns when they press Send, with:
    - messages: what they wrote, and in "about" the elements each message points at.
@@ -25,6 +25,7 @@ Rules of the board:
 - To ask the user a question, set reply to the question and reply_options to up to 6 short answers. They show as buttons. The answer arrives in the next poll with answer_to set to your question.
 - A message can carry images: paths to files the user attached. Read them before acting.
 - checkpoint save before a large rework, so restore can undo it.
+- To work on a second board, open it, or pass board to a single call. Other agents may be on other boards of the same server. They cannot see or change yours.
 
 More: guide with topic "elements" for the element format, "diagrams" for what makes a diagram read well, "html" for HTML cards.`;
 
