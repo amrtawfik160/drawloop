@@ -256,11 +256,19 @@ export function Chat({ board, connected, messages, presence, pending, targets, f
     if (list && stuckToEnd.current) list.scrollTop = list.scrollHeight;
   }, [messages, queued.length, presence]);
 
+  // The field is as tall as its text. It is measured again when the panel changes width,
+  // because a measurement taken before the panel has its final width is too tall.
   useEffect(() => {
     const input = inputRef.current;
-    if (!input) return;
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+    if (!input) return undefined;
+    const fit = () => {
+      input.style.height = "auto";
+      input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(input.parentElement);
+    return () => observer.disconnect();
   }, [draft]);
 
   useEffect(() => {
@@ -395,7 +403,7 @@ export function Chat({ board, connected, messages, presence, pending, targets, f
             ref={inputRef}
             rows={1}
             value={draft}
-            placeholder={attached.length ? "What should change here?" : "Message the agent, or select a shape first"}
+            placeholder={attached.length ? "What should change here?" : "Message the agent"}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
             aria-label="Message the agent"

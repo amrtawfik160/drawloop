@@ -10,6 +10,9 @@ import {
 } from "@excalidraw/excalidraw";
 
 const FLUSH_MS = 120;
+// Room for Excalidraw's own toolbars, so a fitted drawing is never under them.
+const CANVAS_OFFSETS = { top: 96, right: 24, bottom: 64, left: 24 };
+const READABLE_ZOOM = 0.5;
 const RESTORE = { refreshDimensions: true, repairBindings: true };
 
 // Excalidraw measures text with whatever font the browser has at that moment, and loads its
@@ -29,6 +32,31 @@ function loadFonts() {
     new Promise((resolve) => setTimeout(resolve, 4000)),
   ]).catch(() => undefined);
   return fontsLoaded;
+}
+
+/**
+ * Show the whole drawing when that keeps it readable. A drawing too large for that is shown
+ * from its top left corner at a zoom where labels can still be read, as a document would open.
+ */
+function fitView(api, animate) {
+  const elements = api.getSceneElements();
+  if (!elements.length) return;
+  const [minX, minY, maxX, maxY] = getCommonBounds(elements);
+  const state = api.getAppState();
+  const room = { width: state.width - CANVAS_OFFSETS.left - CANVAS_OFFSETS.right, height: state.height - CANVAS_OFFSETS.top - CANVAS_OFFSETS.bottom };
+  const width = Math.max(1, maxX - minX);
+  const height = Math.max(1, maxY - minY);
+  const whole = Math.min(room.width / width, room.height / height, 1);
+  if (whole >= READABLE_ZOOM) {
+    api.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.95, canvasOffsets: CANVAS_OFFSETS, maxZoom: 1, animate });
+    return;
+  }
+  const zoom = Math.max(READABLE_ZOOM, Math.min(room.width / width, 1));
+  const left = CANVAS_OFFSETS.left + Math.max(0, (room.width - width * zoom) / 2);
+  api.updateScene({
+    appState: { zoom: { value: zoom }, scrollX: left / zoom - minX, scrollY: CANVAS_OFFSETS.top / zoom - minY },
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
 }
 
 function blobToBase64(blob) {
@@ -150,7 +178,7 @@ export class BoardSync {
     api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
     if (!sameBoard) {
       api.history.clear();
-      if (next.some((el) => !el.isDeleted)) api.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.85, animate: false });
+      fitView(api, false);
     }
     this.ready = true;
     for (const queued of this.backlog.splice(0)) this.applyRemote(queued.elements, queued.actor);
@@ -180,9 +208,9 @@ export class BoardSync {
     if (actor !== "agent") return;
     const live = remote.filter((el) => !el.isDeleted);
     if (live.length) this.handlers.onAgentChange(live.filter((el) => !el.containerId).map((el) => el.id));
-    if (wasEmpty && live.length) api.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.85, animate: true });
+    if (wasEmpty && live.length) fitView(api, true);
     else if (this.handlers.shouldFollow() && live.length) {
-      api.scrollToContent(live, { fitToViewport: true, viewportZoomFactor: 0.7, animate: true });
+      api.scrollToContent(live, { fitToViewport: true, viewportZoomFactor: 0.8, canvasOffsets: CANVAS_OFFSETS, animate: true });
     }
   }
 
@@ -230,9 +258,14 @@ export class BoardSync {
     if (!api) return [];
     const wanted = new Set(ids ?? []);
     const targets = api.getSceneElements().filter((el) => wanted.has(el.id));
-    api.scrollToContent(targets.length ? targets : undefined, {
+    if (!targets.length) {
+      fitView(api, true);
+      return [];
+    }
+    api.scrollToContent(targets, {
       fitToViewport: true,
-      viewportZoomFactor: 0.82,
+      viewportZoomFactor: 0.9,
+      canvasOffsets: CANVAS_OFFSETS,
       maxZoom: 1.4,
       animate: true,
     });
