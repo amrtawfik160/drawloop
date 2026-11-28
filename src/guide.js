@@ -56,7 +56,7 @@ Shapes: rectangle, ellipse, diamond
   {"id":"api","type":"rectangle","x":100,"y":100,"width":180,"height":80,"label":"API","backgroundColor":"#a5d8ff"}
   Leave out width and height and the shape sizes itself to the label.
   A shape too small for its label grows to fit. The result lists it under grown_to_fit_label.
-  Use "\\n" in a label for a second line.
+  Use "\\n" in a label for a second line. Break a label yourself: it is drawn on the lines you give it.
 
 Text
   {"type":"text","x":100,"y":40,"text":"Checkout flow","fontSize":28}
@@ -78,7 +78,8 @@ Icons
   An icon is a drawing from an Excalidraw library: AWS, Azure, GCP, Kubernetes, UML, people, devices and more.
   Read guide topic "icons" before your first icon: it has the steps and which library suits which diagram.
   Find one with library: action "search" and a query. Its ready_to_draw values go straight into icon.
-  size is the longest side in pixels. label is written under the icon.
+  size is the longest side in pixels. label is written under the icon, centered, on the lines you give it.
+  Many icons show their own name. A label whose first line repeats that name loses the line.
   An icon works like a shape: arrows attach to its id, layout places it, and you move it by id.
 
 Charts
@@ -140,6 +141,8 @@ Structure
 - Use an icon where the reader knows the picture: a cloud service, a Kubernetes object, a person, a phone. Guide topic "icons" has the steps.
 - Give each color one meaning and keep it. Three or four colors carry more than eight.
 - Keep a label to four words. Put the detail on a second line: "API\\nport 8080".
+- Keep each line of a label to about 20 characters and break it with "\\n". A long line makes its box or caption wide and pushes the neighbors apart.
+- Leave text sizes to drawloop. Pass width or height on a shape only to make it larger than its label needs.
 - Label an arrow with what travels on it: "HTTPS", "order events", "reads".
 - Leave prose out of shapes. A paragraph goes in your reply, numbers go in an element of type chart, and a table goes in an HTML card.
 
@@ -149,7 +152,7 @@ When you are unsure
 
 Before you hand over
 - Fix every layout_warning from draw.
-- With a tab open, look with image and check the picture yourself.
+- With a tab open, look with image and check the picture yourself. Read every label in it: text cut off at an edge, or running into its neighbor, is a defect to fix before you reply.
 - Say in your reply what you drew and what you left out.`;
 
 const ICONS = `# drawloop: icons
@@ -173,7 +176,8 @@ Steps
 5. Fix every layout_warning.
 
 Rules
-- The icon shows the product and the label names its job here: icon "S3", label "Uploads bucket".
+- The icon shows the product and the label names its job here: icon "S3", label "Uploads bucket". The product name is already in the picture, so leave it out of the label.
+- An icon's label is one or two short lines. Detail that needs more goes on the arrow or in your reply.
 - One library per provider in a diagram. Two AWS sets side by side read as two different things.
 - One size for every icon in a diagram. The default 72 suits most. Pass size to change it.
 - With no close match, draw a labeled shape. A wrong icon misleads more than no icon.

@@ -123,3 +123,26 @@ test("the catalog lists each library once, under a known id shape, with items an
   assert.ok(topicLibraries("AWS").includes("childishgirl/aws-architecture-icons"));
   assert.equal(topicLibraries("nonsense"), null);
 });
+
+test("a caption does not repeat the name the icon already shows", () => {
+  const board = new Board();
+  board.draw([
+    { id: "a", type: "icon", icon: "Queue", x: 0, y: 0, label: "SQS\nretry queue" },
+    { id: "b", type: "icon", icon: "Queue", x: 300, y: 0, label: "sqs" },
+    { id: "c", type: "icon", icon: "Queue", x: 600, y: 0, label: "Jobs\nSQS" },
+  ]);
+  const captions = (id) => board.iconParts(id).filter((el) => el.type === "text" && el.text !== "SQS").map((el) => el.text);
+  assert.deepEqual(captions("a"), ["retry queue"]);
+  assert.deepEqual(captions("b"), []);
+  assert.deepEqual(captions("c"), ["Jobs\nSQS"]);
+  board.draw([{ id: "c", label: "SQS\ndead letters" }]);
+  assert.deepEqual(captions("c"), ["dead letters"]);
+});
+
+test("layout names a missing library instead of blaming the layout", async () => {
+  const board = new Board();
+  await assert.rejects(
+    board.drawLaidOut([{ id: "x", type: "icon", icon: "nobody/nothing/Thing", label: "Thing" }], "right"),
+    (error) => /is not installed/.test(error.message) && !/layout failed/.test(error.message),
+  );
+});

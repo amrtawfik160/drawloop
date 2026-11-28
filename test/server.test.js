@@ -294,3 +294,29 @@ test("export needs a tab for a picture, and share reports what is published", as
   assert.deepEqual((await post("/api/share", { kind: "status" })).body, { published: null });
   assert.equal((await post("/api/share", { kind: "unpublish" })).status, 400);
 });
+
+test("a tab's measured text size is kept and saved, and is not a user edit", async () => {
+  const file = path.join(home, "repo", "measured.excalidraw");
+  const opened = await post("/api/open", { board: file });
+  const tab = await openTab(opened.body.url.split("/b/")[1]);
+  await post("/api/draw", { board: file, elements: [{ id: "note", type: "text", x: 10, y: 20, text: "nightly and every 6 h" }] });
+  const patch = await until(() => tab.seen.find((m) => m.type === "patch" && m.actor === "agent"), "the agent patch");
+  const note = patch.elements.find((el) => el.id === "note");
+  const before = tab.seen.length;
+
+  // The server estimated the width. The tab has the font and reports what the text really takes.
+  const real = { id: "note", version: note.version, x: 4, y: 20, width: note.width + 31, height: note.height, text: note.text };
+  tab.socket.send(JSON.stringify({ type: "measured", elements: [real, { ...real, id: "note", version: note.version + 5, width: 1 }, { ...real, id: "missing" }, { ...real, width: "wide" }] }));
+  tab.socket.send(JSON.stringify({ type: "send", notes: [{ text: "Looks right" }] }));
+  const { body } = await post("/api/poll", { board: file, timeout_ms: 2000 });
+  assert.equal(body.messages[0].text, "Looks right");
+  assert.deepEqual(body.canvas_edits, [], "a measurement is not something the user did");
+  assert.equal(tab.seen.slice(before).some((m) => m.type === "patch" || m.type === "pending"), false);
+
+  await post("/api/save", { board: file });
+  const saved = JSON.parse(fs.readFileSync(file, "utf8")).elements.find((el) => el.id === "note");
+  assert.equal(saved.width, note.width + 31);
+  assert.equal(saved.x, 4);
+  assert.equal(saved.version, note.version);
+  tab.socket.close();
+});

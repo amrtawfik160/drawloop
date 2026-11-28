@@ -14,25 +14,53 @@ const FLUSH_MS = 120;
 // Room for Excalidraw's own toolbars, so a fitted drawing is never under them.
 const CANVAS_OFFSETS = { top: 96, right: 24, bottom: 64, left: 24 };
 const READABLE_ZOOM = 0.5;
-const RESTORE = { refreshDimensions: true, repairBindings: true };
-
-// Excalidraw measures text with whatever font the browser has at that moment, and loads its
-// fonts lazily. A tiny off-screen export of every family loads them before the first scene is
-// measured. (Approach from yctimlin/mcp_excalidraw.)
-let fontsLoaded = null;
+// Excalidraw sizes a text element from whatever font the browser has at that moment, and it
+// loads its fonts lazily. Text measured with a fallback font gets a box that is too narrow, and
+// the real font is then cut off at the box's edge. So:
+//   - a tiny off-screen export of every family starts the fonts loading at once
+//     (approach from yctimlin/mcp_excalidraw),
+//   - until they have really arrived, text keeps the size the server estimated, which is safe,
+//   - when they arrive, every text is measured again.
+let fontsReady = false;
+let fontsLoading = null;
 function loadFonts() {
-  const latin = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
-  fontsLoaded ??= Promise.race([
-    exportToCanvas({
+  if (!fontsLoading) {
+    const latin = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
+    fontsLoading = exportToCanvas({
       elements: convertToExcalidrawElements(
         Object.values(FONT_FAMILY).map((fontFamily, i) => ({ type: "text", x: 0, y: i * 40, text: latin, fontFamily })),
       ),
       appState: {},
       files: null,
-    }).then(() => undefined),
-    new Promise((resolve) => setTimeout(resolve, 4000)),
-  ]).catch(() => undefined);
-  return fontsLoaded;
+    })
+      .then(() => {
+        fontsReady = true;
+      })
+      .catch(() => undefined);
+  }
+  return fontsLoading;
+}
+
+/** The first scene waits a moment for the fonts, and never long on a slow connection. */
+const fontsOrTimeout = (ms = 2500) => Promise.race([loadFonts(), new Promise((resolve) => setTimeout(resolve, ms))]);
+
+/**
+ * Excalidraw's restore, with two rules for text. Text is measured only with the real fonts, and
+ * before that the server's estimate stands. And text that turns out wider or narrower than the
+ * estimate stays where its alignment anchors it: a centered caption stays centered under its
+ * icon, a right-aligned axis number keeps its right edge.
+ */
+function restore(elements, measure = fontsReady) {
+  const restored = restoreElements(elements, null, { repairBindings: true, refreshDimensions: measure });
+  if (!measure) return restored;
+  const source = new Map(elements.map((el) => [el.id, el]));
+  return restored.map((el) => {
+    const was = source.get(el.id);
+    if (el.type !== "text" || el.containerId || !was || el.textAlign === "left" || el.autoResize === false) return el;
+    const grew = el.width - was.width;
+    if (Math.abs(grew) < 0.5 || Math.abs(el.x - was.x) > 0.01) return el;
+    return { ...el, x: el.x - (el.textAlign === "center" ? grew / 2 : grew) };
+  });
 }
 
 /**
@@ -89,6 +117,60 @@ export class BoardSync {
     this.selectionKey = "";
     this.flushTimer = null;
     this.closed = false;
+    // Text sizes this tab has already reported to the server, by element id.
+    this.measured = new Map();
+    this.remeasureTimer = null;
+    loadFonts().then(() => this.remeasureSoon());
+    // A family that loads later, such as CJK glyphs, changes text sizes again.
+    document.fonts?.addEventListener?.("loadingdone", () => this.remeasureSoon());
+  }
+
+  remeasureSoon(delay = 80) {
+    clearTimeout(this.remeasureTimer);
+    this.remeasureTimer = setTimeout(() => this.remeasure(), delay);
+  }
+
+  /**
+   * Measure every text again with the fonts that are loaded now, and correct the ones whose box
+   * is the wrong size. Versions are not touched: this is the same text, drawn correctly.
+   */
+  remeasure() {
+    const api = this.api;
+    if (!api || !this.ready || !fontsReady) return;
+    const state = api.getAppState();
+    if (state.editingTextElement || state.newElement || state.selectedElementsAreBeingDragged || state.isResizing) {
+      this.remeasureSoon(700);
+      return;
+    }
+    const before = api.getSceneElementsIncludingDeleted();
+    const fresh = new Map(restore(before, true).map((el) => [el.id, el]));
+    let changed = false;
+    const next = before.map((el) => {
+      const now = fresh.get(el.id);
+      if (el.type !== "text" || el.isDeleted || !now || now.isDeleted) return el;
+      if (Math.abs(now.width - el.width) < 0.5 && Math.abs(now.height - el.height) < 0.5 && Math.abs(now.y - el.y) < 0.5 && now.text === el.text) return el;
+      changed = true;
+      return { ...el, x: now.x, y: now.y, width: now.width, height: now.height, text: now.text };
+    });
+    if (changed) api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
+    this.reportMeasured();
+  }
+
+  /**
+   * Tell the server the real size of each text. The server can only estimate, and its copy is
+   * what gets saved to the file, exported and shared, so it needs the measured one.
+   */
+  reportMeasured() {
+    if (!fontsReady || !this.ready || this.socket?.readyState !== WebSocket.OPEN) return;
+    const elements = [];
+    for (const el of this.api.getSceneElements()) {
+      if (el.type !== "text" || this.synced.get(el.id) !== el.version) continue;
+      const key = [el.version, el.x, el.y, el.width, el.height].map((n) => Math.round(n * 10) / 10).join("|");
+      if (this.measured.get(el.id) === key) continue;
+      this.measured.set(el.id, key);
+      elements.push({ id: el.id, version: el.version, x: el.x, y: el.y, width: el.width, height: el.height, text: el.text });
+    }
+    if (elements.length) this.send({ type: "measured", elements });
   }
 
   attach(api) {
@@ -180,12 +262,12 @@ export class BoardSync {
   async applyInit(message) {
     this.pendingInit = null;
     this.ready = false;
-    await loadFonts();
+    await fontsOrTimeout();
     const api = this.api;
     const sameBoard = this.file === message.board.file;
     this.file = message.board.file;
     this.addFiles(message.files);
-    const remote = restoreElements(message.elements, null, RESTORE);
+    const remote = restore(message.elements);
     // A reconnect to the same board keeps edits made while offline. A different board replaces the scene.
     const local = sameBoard ? api.getSceneElementsIncludingDeleted() : [];
     const next = sameBoard ? reconcileElements(local, remote, api.getAppState()) : remote;
@@ -199,6 +281,7 @@ export class BoardSync {
     this.ready = true;
     for (const queued of this.backlog.splice(0)) this.applyRemote(queued.elements, queued.actor);
     this.onChange(api.getSceneElementsIncludingDeleted(), api.getAppState());
+    this.reportMeasured();
   }
 
   applyRemote(elements, actor) {
@@ -212,7 +295,7 @@ export class BoardSync {
     // which measures each label inside its container. Only the remote copies are kept.
     const remote =
       actor === "agent"
-        ? restoreElements([...local.filter((el) => !ids.has(el.id)), ...elements], null, RESTORE).filter((el) => ids.has(el.id))
+        ? restore([...local.filter((el) => !ids.has(el.id)), ...elements]).filter((el) => ids.has(el.id))
         : elements;
     const next = reconcileElements(local, remote, api.getAppState());
     const byId = new Map(next.map((el) => [el.id, el]));
@@ -222,6 +305,7 @@ export class BoardSync {
     }
     api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
     if (actor !== "agent") return;
+    this.reportMeasured();
     const live = remote.filter((el) => !el.isDeleted);
     if (live.length) this.handlers.onAgentChange(live.filter((el) => !el.containerId).map((el) => el.id));
     if (wasEmpty && live.length) fitView(api, true);

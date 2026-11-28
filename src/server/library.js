@@ -288,6 +288,18 @@ export function writeUserLibrary(items) {
 }
 
 /** How much room an icon takes once drawn: the scaled drawing, plus its label underneath. */
+/**
+ * The caption written under an icon. Many library drawings already show their own name as text,
+ * and a caption whose first line repeats it reads twice, so that line is left out.
+ */
+export function iconCaption(item, label) {
+  const plain = (value) => String(value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const lines = (label == null ? "" : String(label)).split("\n");
+  const shown = new Set(item.elements.filter((el) => el.type === "text").map((el) => plain(el.originalText ?? el.text)));
+  if (shown.has(plain(lines[0]))) lines.shift();
+  return lines.join("\n");
+}
+
 export function iconFootprint(item, size = DEFAULT_ICON_SIZE, label = "") {
   const scale = size / Math.max(item.box.width, item.box.height);
   const icon = { width: Math.round(item.box.width * scale), height: Math.round(item.box.height * scale) };

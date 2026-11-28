@@ -28,10 +28,11 @@ Every Excalidraw element has a `version` and a `versionNonce`. The copy with the
 
 An agent write goes this way:
 
-1. `draw` receives the short form. `src/server/skeleton.js` turns it into full elements. Text sizes are estimates, because the server has no fonts.
+1. `draw` receives the short form. `src/server/skeleton.js` turns it into full elements. Text sizes are estimates, because the server has no fonts. The estimate is meant to be a little wide.
 2. `Board.transaction` raises the version of each changed element and gives new elements a z-order `index`.
 3. The server sends the changed elements to every tab as a `patch` with `actor: "agent"`.
-4. The tab restores them with `refreshDimensions`, which measures each label with the real font, then reconciles them into the scene.
+4. The tab restores them, then reconciles them into the scene. Once its fonts have loaded the restore uses `refreshDimensions`, which measures each text with the real font.
+5. The tab sends the measured size of each text back as `measured`. The server writes it onto its own copy and the baseline copy with no version change, so the saved file, exports and share links carry real sizes and the measurement never shows up as a user edit.
 
 A user edit goes this way:
 
@@ -43,6 +44,8 @@ Rules that follow from this:
 
 - A tab restores agent patches and passes user patches through untouched. Excalidraw's restore deletes a text element whose text is empty. A label is empty while its author is still typing it, so restoring a user patch in a second tab deleted the label there.
 - The tab restores agent elements against the whole scene and keeps only the agent's copies. A label can be measured only with its container in the list. Local elements must keep their identity, because the user may be dragging one.
+- Text is measured only after the fonts have really loaded. Excalidraw measures with whatever font the browser has, and a fallback font is narrower than Excalifont, so a box measured early cuts the real text off at its edge. Until `fontsReady` the tab keeps the server's estimate. When the fonts arrive, and again when a later family loads, `remeasure` in `web/src/sync.js` measures every text once more. A timeout must never stand in for loaded fonts: on a slow link that was the cut-off text bug.
+- Text that changes width when measured stays anchored by its alignment (`restore` in `web/src/sync.js`): a centered caption stays centered, right-aligned text keeps its right edge.
 - Z-order is the fractional `index` string on each element, sorted as plain strings. The server gives new elements indices above the current top, so tabs agree on order with no extra message.
 - Deleted elements stay in memory as tombstones with `isDeleted: true`. A tab needs the tombstone to learn about the deletion. Tombstones are left out of the saved file.
 

@@ -1,7 +1,7 @@
 // Automatic layout for draw: the agent names shapes and arrows, ELK decides where they go.
 // Frames become groups, arrows become right-angle routes, and arrow labels get room.
 import { DEFAULT_CHART_SIZE } from "./chart.js";
-import { DEFAULT_ICON_SIZE, findIcon, iconFootprint } from "./library.js";
+import { DEFAULT_ICON_SIZE, findIcon, iconCaption, iconFootprint } from "./library.js";
 import {
   centerRouteOn,
   ARROW_GAP,
@@ -57,7 +57,8 @@ function sizeOf(board, skeleton, type) {
     return { width: skeleton.width ?? existing.width, height: skeleton.height ?? existing.height };
   }
   if (type === "icon") {
-    const { width, height } = iconFootprint(findIcon(skeleton.icon ?? "").item, skeleton.size ?? DEFAULT_ICON_SIZE, skeleton.label ?? "");
+    const { item } = findIcon(skeleton.icon ?? "");
+    const { width, height } = iconFootprint(item, skeleton.size ?? DEFAULT_ICON_SIZE, iconCaption(item, skeleton.label));
     return { width, height };
   }
   if (type === "chart") return { width: skeleton.width ?? existing?.width ?? DEFAULT_CHART_SIZE.width, height: skeleton.height ?? existing?.height ?? DEFAULT_CHART_SIZE.height };
@@ -136,6 +137,11 @@ export async function planLayout(board, skeletons, direction = "right", origin =
     if (parent && parent.type === "frame" && parent !== node) parent.children.push(node);
     else roots.push(node);
   }
+  // Sizes are worked out before the engine runs, so a problem with the input, such as an icon
+  // from a library that is not installed, reaches the agent in its own words.
+  for (const node of nodes.values()) {
+    if (node.type !== "frame") node.size = sizeOf(board, node.skeleton, node.type);
+  }
   let plain = false;
   const toElk = (node) => {
     if (node.type === "frame") {
@@ -146,7 +152,7 @@ export async function planLayout(board, skeletons, direction = "right", origin =
         ...(node.children.length ? {} : { width: node.skeleton.width ?? 400, height: node.skeleton.height ?? 300 }),
       };
     }
-    return { id: node.skeleton.id, ...sizeOf(board, node.skeleton, node.type) };
+    return { id: node.skeleton.id, ...node.size };
   };
 
   const edges = [];

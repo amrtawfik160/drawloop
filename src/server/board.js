@@ -1,6 +1,6 @@
 import { generateNKeysBetween } from "fractional-indexing";
 import { DEFAULT_CHART_SIZE, chartElements, normalizeChart } from "./chart.js";
-import { DEFAULT_ICON_SIZE, findIcon, instantiateIcon } from "./library.js";
+import { DEFAULT_ICON_SIZE, findIcon, iconCaption, instantiateIcon } from "./library.js";
 import {
   baseElement,
   randomId,
@@ -251,7 +251,7 @@ export class Board {
 
   /** Draw an icon's parts for its anchor, and size the anchor around the drawing and its label. */
   fillIcon(tx, anchor, { ref, item, x, y, size = DEFAULT_ICON_SIZE, label }) {
-    const text = label == null ? "" : String(label);
+    const text = iconCaption(item, label);
     const { elements, footprint } = instantiateIcon(item, { x, y, size, label: text });
     const groupId = anchor.groupIds[anchor.groupIds.length - 1];
     Object.assign(anchor, { x, y, width: footprint.width, height: footprint.height });
@@ -341,7 +341,7 @@ export class Board {
     const x = Number.isFinite(skeleton.x) ? skeleton.x : anchor.x;
     const y = Number.isFinite(skeleton.y) ? skeleton.y : anchor.y;
     if (skeleton.frameId !== undefined) anchor.frameId = skeleton.frameId;
-    const label = skeleton.label === undefined ? data.iconLabel : String(skeleton.label ?? "");
+    const label = skeleton.label === undefined ? data.iconLabel : iconCaption(findIcon(skeleton.icon ?? data.icon).item, skeleton.label);
     const size = skeleton.size ?? data.iconSize;
     const redraw = (skeleton.icon !== undefined && skeleton.icon !== data.icon) || size !== data.iconSize || label !== data.iconLabel;
     if (redraw) {

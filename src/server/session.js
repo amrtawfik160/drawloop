@@ -273,6 +273,8 @@ export class Session {
       Object.assign(this.board.files, message.files ?? {});
       this.broadcast({ type: "files", files: message.files ?? {} }, tab);
       this.saveSoon();
+    } else if (message.type === "measured") {
+      this.applyMeasured(message.elements);
     } else if (message.type === "selection") {
       this.selection = Array.isArray(message.ids) ? message.ids.slice(0, 200) : [];
     } else if (message.type === "send") {
@@ -290,6 +292,29 @@ export class Session {
       if (message.error) request.reject(new HttpError(502, message.error));
       else request.resolve(message);
     }
+  }
+
+  /**
+   * Take the real size of text from a tab that has the fonts. The server only estimates text
+   * sizes, and an estimate saved to the file or sent to Excalidraw cuts the text off there.
+   * This is not an edit: no version changes, nothing is broadcast, and the agent is not told.
+   */
+  applyMeasured(measured) {
+    let changed = false;
+    for (const m of Array.isArray(measured) ? measured.slice(0, 5000) : []) {
+      const element = this.board.elements.get(m?.id);
+      if (!element || element.type !== "text" || element.isDeleted || element.version !== m.version) continue;
+      const size = [m.x, m.y, m.width, m.height];
+      if (!size.every(Number.isFinite) || m.width <= 0 || m.height <= 0 || m.width > 20000 || m.height > 20000) continue;
+      const known = this.board.baseline.get(element.id);
+      for (const copy of [element, known?.version === element.version ? known : null]) {
+        if (!copy) continue;
+        Object.assign(copy, { x: m.x, y: m.y, width: m.width, height: m.height });
+        if (typeof m.text === "string" && m.text) copy.text = m.text;
+      }
+      changed = true;
+    }
+    if (changed) this.saveSoon();
   }
 
   restoreRound(id) {

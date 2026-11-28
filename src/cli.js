@@ -74,6 +74,9 @@ export function parseArgs(tool, argv) {
       const name = flag.replace(/-/g, "_") in properties ? flag.replace(/-/g, "_") : flag;
       const schema = properties[name];
       if (inline !== undefined) args[name] = parseValue(inline, schema);
+      // "--clear true" means the flag, never a value for the next argument. Read as a stray
+      // word, "true" once replaced the elements of a draw, which then cleared the board.
+      else if (schema?.type === "boolean" && /^(true|false)$/.test(argv[i + 1] ?? "")) args[name] = argv[(i += 1)] === "true";
       else if (schema?.type === "boolean" || i + 1 >= argv.length || argv[i + 1].startsWith("--")) args[name] = true;
       else args[name] = parseValue(argv[(i += 1)], schema);
     } else positionals.push(token);

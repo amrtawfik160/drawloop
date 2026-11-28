@@ -28,5 +28,6 @@ Tests that start the server set `DRAWLOOP_HOME` to a temp folder and listen on p
 - The words in `poll` output are an interface. Keep `nameOf` in `src/server/diff.js` as the one way an element is named.
 - User messages enter only through the WebSocket, which requires the page's own Origin. Keep HTTP routes for the agent.
 - Verify a change to `web/` in a real browser with two tabs open: draw in one, watch the other.
+- Text is measured only in a tab, with loaded fonts. Server sizes are estimates. Test a change to text or fonts with the font requests delayed by several seconds, then count texts whose content is wider than their box.
 - Test layout and lint changes on a diagram of 50 or more elements with nested frames. Small diagrams hide the failures.
 - `window.drawloop.api` on the board page is the Excalidraw API, for browser scripts.
