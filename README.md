@@ -147,11 +147,24 @@ drawloop draw --layout right '[
   {"type":"arrow","from":"api","to":"fn","label":"invoke"}]'
 ```
 
-- `library top` lists 13 topics: aws, google-cloud, azure, kubernetes, system-design, patterns, logos, people, icons, wireframes, charts, uml and data-structures. Every library in it was checked to have named items, so an agent can pick an icon by name.
+- `library top` lists 19 topics with 96 libraries and about 2,300 named icons: charts, planning, flowcharts, aws, google-cloud, azure, cloud-vendors, kubernetes, system-design, patterns, uml, logos, machine-learning, people, devices, icons, wireframes, engineering and data-structures.
+- Every library in that list was downloaded and checked to have named items, so an agent can pick an icon by name. `scripts/build-catalog.js` rebuilds the list and refuses a library that fails the check.
 - `drawloop guide icons` tells the agent when an icon beats a plain shape and how to pick one.
 - An icon behaves like a shape. Arrows attach to it, layout places it, and it moves as one piece.
 - An installed library also appears in your own Library panel, so you can drag the same icons onto the board.
 - Libraries are downloaded from libraries.excalidraw.com on `install` and kept in `~/.drawloop/libraries`. drawloop ships none of them. Each belongs to its author, named in the result of `install`.
+
+## Charts from real numbers
+
+An element of type `chart` draws a column, bar, line or pie chart from the agent's data, as ordinary Excalidraw shapes you can restyle.
+
+```sh
+drawloop draw '[{"id":"orders","type":"chart","chart":"column","title":"Orders per month","unit":"k",
+  "x":100,"y":100,"data":[{"label":"Jul","value":42},{"label":"Aug","value":51},{"label":"Sep","value":38}]}]'
+drawloop draw '[{"id":"orders","data":[{"label":"Jul","value":42},{"label":"Aug","value":51},{"label":"Sep","value":38},{"label":"Oct","value":64}]}]'
+```
+
+The second command redraws the same chart with a new value. Several series go in `labels` and `series`. The chart libraries in the `charts` topic are different: their items are pictures of charts with placeholder values, good for explaining an idea.
 
 ## Share and export
 

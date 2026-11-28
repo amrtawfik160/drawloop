@@ -251,7 +251,7 @@ export class Session {
       .map((el) => (el?.customData?.iconPart ? this.board.get(el.customData.iconPart) : el))
       .filter((el) => el && !seen.has(el.id) && seen.add(el.id))
       .slice(0, 50)
-      .map((el) => ({ id: el.id, kind: kindOf(el), type: el.customData?.icon ? "icon" : el.type, label: labelOf(el, map).replace(/\s+/g, " ").slice(0, 60) }));
+      .map((el) => ({ id: el.id, kind: kindOf(el), type: el.customData?.icon ? "icon" : el.customData?.chart ? "chart" : el.type, label: labelOf(el, map).replace(/\s+/g, " ").slice(0, 60) }));
   }
 
   reply(text, ids, options) {

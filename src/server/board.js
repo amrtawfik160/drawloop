@@ -1,4 +1,5 @@
 import { generateNKeysBetween } from "fractional-indexing";
+import { DEFAULT_CHART_SIZE, chartElements, normalizeChart } from "./chart.js";
 import { DEFAULT_ICON_SIZE, findIcon, instantiateIcon } from "./library.js";
 import {
   baseElement,
@@ -30,6 +31,13 @@ import {
 
 const clone = (value) => structuredClone(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The fields of a short-form element that describe a chart. Only the ones given are returned. */
+function chartSpec(skeleton) {
+  const spec = {};
+  for (const key of ["chart", "title", "data", "labels", "series", "unit"]) if (skeleton[key] !== undefined) spec[key] = skeleton[key];
+  return spec;
+}
 
 function compareIndex(a, b) {
   if (a.index === b.index) return 0;
@@ -201,13 +209,14 @@ export class Board {
     const ghost = skeleton.id ? this.elements.get(skeleton.id) : null;
     if (ghost) this.elements.delete(ghost.id);
     if (type === "icon") return this.createIcon(tx, skeleton, ghost);
+    if (type === "chart") return this.createChart(tx, skeleton, ghost);
     let element;
     if (SHAPE_TYPES.has(type)) element = shapeElement(type, skeleton);
     else if (type === "text") element = textElement(skeleton);
     else if (type === "frame") element = frameElement(skeleton);
     else if (type === "iframe") element = htmlElement(skeleton);
     else if (LINEAR_TYPES.has(type)) element = this.buildLinear(tx, type, skeleton);
-    else throw new Error(`unknown type "${skeleton.type}". Use rectangle, ellipse, diamond, text, arrow, line, frame, html or icon`);
+    else throw new Error(`unknown type "${skeleton.type}". Use rectangle, ellipse, diamond, text, arrow, line, frame, html, icon or chart`);
     if (ghost) element.version = ghost.version + 1;
     tx.add(element);
     if (skeleton.label != null && skeleton.label !== "" && (SHAPE_TYPES.has(type) || type === "arrow")) {
@@ -257,6 +266,69 @@ export class Board {
       Object.assign(caption, { groupIds: [groupId], frameId: anchor.frameId, customData: { iconPart: anchor.id } });
       tx.add(caption);
     }
+  }
+
+  /**
+   * A chart is built like an icon: an invisible anchor with the agent's id, and the bars, lines
+   * and labels as its parts. The anchor keeps the data, so a later patch can redraw the chart.
+   */
+  createChart(tx, skeleton, ghost) {
+    const anchor = {
+      ...baseElement("rectangle", { id: skeleton.id }),
+      strokeColor: "transparent",
+      roughness: 0,
+      roundness: null,
+      groupIds: [randomId()],
+      frameId: skeleton.frameId ?? null,
+    };
+    const spec = chartSpec(skeleton);
+    normalizeChart(spec);
+    if (ghost) anchor.version = ghost.version + 1;
+    tx.add(anchor);
+    this.fillChart(tx, anchor, spec, {
+      x: Number(skeleton.x) || 0,
+      y: Number(skeleton.y) || 0,
+      width: Number(skeleton.width) || DEFAULT_CHART_SIZE.width,
+      height: Number(skeleton.height) || DEFAULT_CHART_SIZE.height,
+    });
+    return anchor;
+  }
+
+  fillChart(tx, anchor, spec, box) {
+    const { elements } = chartElements(spec, box);
+    Object.assign(anchor, box);
+    anchor.customData = { chart: spec };
+    const groupId = anchor.groupIds[anchor.groupIds.length - 1];
+    for (const el of elements) tx.add({ ...el, groupIds: [groupId], frameId: anchor.frameId, customData: { iconPart: anchor.id } });
+  }
+
+  /** Move a chart with its parts, or redraw it when its data, title, kind or size changes. */
+  patchChart(tx, anchor, skeleton) {
+    if (skeleton.frameId !== undefined) anchor.frameId = skeleton.frameId;
+    const spec = { ...anchor.customData.chart, ...chartSpec(skeleton) };
+    const box = {
+      x: Number.isFinite(skeleton.x) ? skeleton.x : anchor.x,
+      y: Number.isFinite(skeleton.y) ? skeleton.y : anchor.y,
+      width: Number(skeleton.width) || anchor.width,
+      height: Number(skeleton.height) || anchor.height,
+    };
+    if (!same(spec, anchor.customData.chart) || box.width !== anchor.width || box.height !== anchor.height) {
+      normalizeChart(spec);
+      for (const part of this.iconParts(anchor.id)) tx.change(part.id).isDeleted = true;
+      this.fillChart(tx, anchor, spec, box);
+      return true;
+    }
+    const dx = box.x - anchor.x;
+    const dy = box.y - anchor.y;
+    for (const part of this.iconParts(anchor.id)) {
+      const moving = tx.change(part.id);
+      moving.x += dx;
+      moving.y += dy;
+      moving.frameId = anchor.frameId;
+    }
+    anchor.x = box.x;
+    anchor.y = box.y;
+    return Boolean(dx || dy);
   }
 
   iconParts(anchorId) {
@@ -354,6 +426,7 @@ export class Board {
   patch(tx, id, skeleton) {
     const element = tx.change(id);
     if (element.customData?.icon) return this.patchIcon(tx, element, skeleton);
+    if (element.customData?.chart) return this.patchChart(tx, element, skeleton);
     const requested = skeleton.type ? normalizeType(skeleton.type) : element.type;
     if (requested !== element.type) throw new Error(`"${id}" is a ${element.type}; erase it to change its type`);
     const before = { x: element.x, y: element.y, width: element.width, height: element.height };

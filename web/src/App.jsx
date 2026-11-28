@@ -50,6 +50,7 @@ function store(key, value) {
 /** A shape's name: its bound label, or the topmost free text placed inside it. */
 function labelOf(element, elements) {
   if (element.customData?.icon) return element.customData.iconLabel || element.customData.iconName;
+  if (element.customData?.chart) return element.customData.chart.title || "";
   if (element.type === "text") return element.text;
   if (element.type === "frame") return element.name;
   const bound = (element.boundElements ?? []).find((b) => b.type === "text");
@@ -79,11 +80,11 @@ function describeTargets(api, ids) {
     if (element?.customData?.iconPart) element = elements.get(element.customData.iconPart);
     if (!element || seen.has(element.id)) continue;
     seen.add(element.id);
-    const icon = Boolean(element.customData?.icon);
+    const special = element.customData?.icon ? "icon" : element.customData?.chart ? "chart" : null;
     targets.push({
       id: element.id,
-      type: icon ? "icon" : element.type,
-      kind: icon ? "icon" : (KIND[element.type] ?? element.type),
+      type: special ?? element.type,
+      kind: special ?? KIND[element.type] ?? element.type,
       label: (labelOf(element, elements) ?? "").replace(/\s+/g, " ").slice(0, 60),
     });
   }

@@ -71,6 +71,8 @@ An icon is a drawing from an Excalidraw library, made of many elements. `Board.c
 - `src/server/library.js` reads libraries from `~/.drawloop/libraries`. It reaches the network only in `loadIndex` and `installLibrary`.
 - `src/server/catalog.js` is the curated list behind `library top`. A library is listed only after its file was downloaded and its item names read: `examples` must be real item names, and a library whose items are unnamed stays out, because an agent cannot choose "item 7".
 
+A chart (`src/server/chart.js`) is built the same way: an anchor that keeps the data in `customData.chart`, and bars, lines and labels as parts. Passing the anchor's id with new data replaces the parts. Charts are shapes, not images, so the user can restyle them and they export like the rest of the drawing.
+
 A group of three or more elements that the user adds, such as a library item dragged from the panel, is reported to the agent as one line.
 
 ## The baseline

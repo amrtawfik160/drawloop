@@ -1,5 +1,6 @@
 // Automatic layout for draw: the agent names shapes and arrows, ELK decides where they go.
 // Frames become groups, arrows become right-angle routes, and arrow labels get room.
+import { DEFAULT_CHART_SIZE } from "./chart.js";
 import { DEFAULT_ICON_SIZE, findIcon, iconFootprint } from "./library.js";
 import {
   ARROW_GAP,
@@ -58,6 +59,7 @@ function sizeOf(board, skeleton, type) {
     const { width, height } = iconFootprint(findIcon(skeleton.icon ?? "").item, skeleton.size ?? DEFAULT_ICON_SIZE, skeleton.label ?? "");
     return { width, height };
   }
+  if (type === "chart") return { width: skeleton.width ?? existing?.width ?? DEFAULT_CHART_SIZE.width, height: skeleton.height ?? existing?.height ?? DEFAULT_CHART_SIZE.height };
   if (type === "text") {
     const text = skeleton.text ?? existing?.originalText ?? "";
     const measured = measureText(text, skeleton.fontSize ?? existing?.fontSize ?? 20, fontId(skeleton.fontFamily), skeleton.width);

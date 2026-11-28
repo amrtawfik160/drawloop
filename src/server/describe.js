@@ -131,7 +131,9 @@ function describeElement(element, map) {
   if (element.frameId) extras.push(`in frame ${element.frameId}`);
   if (element.locked) extras.push("locked");
   if (element.customData?.icon) extras.push(element.customData.icon);
-  const kind = element.customData?.icon ? "icon" : element.type === "iframe" ? "html" : element.type;
+  const chart = element.customData?.chart;
+  if (chart) extras.push(`${chart.chart ?? "column"} chart of ${(chart.data ?? chart.labels ?? []).length} values`);
+  const kind = element.customData?.icon ? "icon" : chart ? "chart" : element.type === "iframe" ? "html" : element.type;
   return `${kind} ${element.id}${quoted} ${box(element)}${extras.length ? ` · ${extras.join(" · ")}` : ""}`;
 }
 

@@ -16,6 +16,7 @@ export const isIconPart = (element) => Boolean(element?.customData?.iconPart);
 export function labelOf(element, map) {
   if (!element) return "";
   if (element.customData?.icon) return element.customData.iconLabel || element.customData.iconName || "";
+  if (element.customData?.chart) return element.customData.chart.title || "";
   if (element.type === "text") return element.originalText ?? element.text ?? "";
   if (element.type === "frame") return element.name ?? "";
   const bound = (element.boundElements ?? []).find((b) => b.type === "text");
@@ -44,6 +45,7 @@ function innerTitle(shape, map) {
 
 export function kindOf(element) {
   if (element.customData?.icon) return "icon";
+  if (element.customData?.chart) return "chart";
   if (element.type === "iframe") return "html card";
   if (element.type === "freedraw") return "freehand stroke";
   return element.type;

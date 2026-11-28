@@ -264,3 +264,51 @@ test("a small agent move keeps a planned arrow route and only slides its ends", 
     assert.ok(Math.abs(dx) < 0.01 || Math.abs(dy) < 0.01, "every segment is still horizontal or vertical");
   }
 });
+
+test("a chart is drawn from data under one id and redrawn when the data changes", async () => {
+  const { describeBoard: describe } = await import("../src/server/describe.js");
+  const board = new Board();
+  const made = board.draw([
+    { id: "rev", type: "chart", chart: "column", title: "Revenue", unit: "k", x: 100, y: 100, data: [{ label: "Q1", value: 120 }, { label: "Q2", value: 180 }, { label: "Q3", value: 90 }] },
+    { id: "note", type: "rectangle", x: 700, y: 150, label: "Why Q3 dipped" },
+    { id: "link", type: "arrow", from: "note", to: "rev" },
+  ]);
+  assert.deepEqual(made.errors, []);
+  const anchor = board.get("rev");
+  const parts = board.iconParts("rev");
+  assert.deepEqual([anchor.width, anchor.height], [420, 280]);
+  assert.equal(parts.filter((el) => el.type === "rectangle").length, 3, "one bar per value");
+  assert.ok(parts.some((el) => el.type === "text" && el.text === "Revenue"));
+  assert.ok(parts.some((el) => el.type === "text" && el.text === "180k"));
+  assert.ok(parts.every((el) => el.x >= anchor.x - 1 && el.x + el.width <= anchor.x + anchor.width + 1), "everything stays inside the chart's box");
+  const bars = parts.filter((el) => el.type === "rectangle").sort((a, b) => a.x - b.x);
+  assert.ok(bars[1].height > bars[0].height && bars[0].height > bars[2].height, "bar heights follow the values");
+  assert.equal(board.get("link").endBinding.elementId, "rev");
+  assert.match(describe({ elements: board.list(), file: "x" }), /- chart rev "Revenue" at \(100, 100\) 420x280 · column chart of 3 values/);
+
+  board.draw([{ id: "rev", data: [{ label: "Q1", value: 1 }, { label: "Q2", value: 2 }] }]);
+  assert.equal(board.iconParts("rev").filter((el) => el.type === "rectangle").length, 2);
+  board.draw([{ id: "rev", x: 150 }]);
+  assert.equal(board.get("rev").x, 150);
+  board.erase(["rev"]);
+  assert.equal(board.iconParts("rev").length, 0);
+});
+
+test("line, bar and pie charts draw, and bad chart data is refused with a reason", () => {
+  const board = new Board();
+  const result = board.draw([
+    { id: "l", type: "chart", chart: "line", x: 0, y: 0, labels: ["Jan", "Feb", "Mar"], series: [{ name: "2025", values: [4, 6, 5] }, { name: "2026", values: [5, 9, 12] }] },
+    { id: "b", type: "chart", chart: "bar", x: 500, y: 0, data: [{ label: "Postgres", value: 38 }, { label: "API", value: 212 }] },
+    { id: "p", type: "chart", chart: "pie", x: 1000, y: 0, data: [{ label: "Web", value: 60 }, { label: "Mobile", value: 30 }, { label: "API", value: 10 }] },
+    { id: "bad1", type: "chart", chart: "radar", x: 0, y: 400, data: [{ label: "a", value: 1 }] },
+    { id: "bad2", type: "chart", x: 0, y: 400, data: [{ label: "a", value: "many" }] },
+    { id: "bad3", type: "chart", x: 0, y: 400 },
+  ]);
+  assert.deepEqual(result.created, ["l", "b", "p"]);
+  assert.equal(result.errors.length, 3);
+  assert.match(result.errors.map((e) => e.error).join("\n"), /chart must be one of column, bar, line, pie[\s\S]*every chart value must be a number[\s\S]*a chart needs data/);
+  assert.equal(board.iconParts("l").filter((el) => el.type === "line" && el.strokeWidth === 2).length, 2, "one line per series");
+  assert.equal(board.iconParts("p").filter((el) => el.type === "line" && el.backgroundColor !== "transparent").length, 3, "one slice per value");
+  assert.ok(board.iconParts("p").some((el) => el.type === "text" && el.text === "60%"));
+  assert.equal(board.get("bad1"), null);
+});

@@ -1,0 +1,98 @@
+[
+  { "topic": "charts", "use_for": "Chart shapes to explain an idea: bars, lines, pies, scatter, Venn, axes. The values in them are placeholders. For a chart of real numbers draw an element of type chart",
+    "libraries": [
+      { "id": "dbssticky/data-viz", "examples": ["Bar", "Stacked bar", "Grouped bar", "Column", "Stacked Column", "Line", "Area", "Stacked area", "Scatter", "Bubble", "Tree Map", "Waterfall", "Column Histogram", "Box & Whisker", "Violin", "Pie", "Donut", "Calendar heatmap"] },
+      { "id": "https-github-com-ytrkptl/math-teacher-library", "examples": ["Basic Venn Diagram", "Coordinate Grid With Axes Labeled", "Number Line with Labels", "Blank Graph Paper Coordinate Grid"] },
+      { "id": "tvoozmagnificent/coordinates" },
+      { "id": "aimpizza/3d-coordinate-systems-graphs" },
+      { "id": "econ-graphs/macroeconomics" },
+      { "id": "manuelernestog/universal-ui-kit", "examples": ["Pie chart", "Line chart", "Bar Chart", "Circle Progress Bar", "Linear Progress Bar", "Calendar"] }
+    ] },
+  { "topic": "planning", "use_for": "Plans and team structure: Gantt, timeline, roadmap, org chart, scrum board, sticky notes, slides",
+    "libraries": [
+      { "id": "ferminrp/gantt" }, { "id": "eho9734/2022-gantt" },
+      { "id": "ferminrp/awesome-slides", "examples": ["Timeline", "Timeline 2", "Roadmap", "Main Flow", "KPI Drilldown", "Simple Bullet Points", "The Team"] },
+      { "id": "jgodoy/organization-chart" }, { "id": "danimaniarqsoft/scrum-board" }, { "id": "kleinpetr/simple-sticky-notes" }
+    ] },
+  { "topic": "flowcharts", "use_for": "Standard flowchart and process notation: start and end, decision, document, BPMN events, data flow",
+    "libraries": [
+      { "id": "finfin/flow-chart-symbols", "examples": ["Start / End", "Process", "Decision", "Input / Output", "Document", "Database", "Predefined Process", "Connector"] },
+      { "id": "fraoustin/bpmn" }, { "id": "aretecode/decision-flow-control" }, { "id": "wmartzh/data-flow" }
+    ] },
+  { "topic": "aws", "use_for": "Amazon Web Services architecture: compute, storage, databases, networking, messaging, security",
+    "libraries": [
+      { "id": "childishgirl/aws-architecture-icons", "examples": ["Lambda", "S3", "DynamoDB", "API Gateway", "SQS", "SNS", "CloudFront", "RDS", "EC2", "ECS", "EKS", "VPC", "Route 53", "CloudWatch", "Cognito", "Step Functions", "EventBridge", "Kinesis", "Aurora", "ElastiCache"] },
+      { "id": "stojanovic/aws-serverless-icons-v2", "note": "A second drawing style. Use one AWS library per diagram." }
+    ] },
+  { "topic": "google-cloud", "use_for": "Google Cloud architecture",
+    "libraries": [ { "id": "mguidoti/google-icons" }, { "id": "mguidoti/original-google-architecture-icons", "note": "The same services in Google's original icon style. Use one of the two per diagram." } ] },
+  { "topic": "azure", "use_for": "Microsoft Azure, Fabric and Microsoft 365. Azure is split over several small libraries, so install the topic",
+    "libraries": [
+      { "id": "rockssk/microsoft-azure-cloud-icons" }, { "id": "youritjang/azure-cloud-services" }, { "id": "7demonsrising/azure-compute" },
+      { "id": "7demonsrising/azure-network" }, { "id": "7demonsrising/azure-storage" }, { "id": "7demonsrising/azure-containers" },
+      { "id": "7demonsrising/azure-general" }, { "id": "ubigene/misc-azure-icons" },
+      { "id": "mwc360/microsoft-fabric-architecture-icons" }, { "id": "wictorwilen/microsoft-365-icons" }
+    ] },
+  { "topic": "cloud-vendors", "use_for": "Other platforms: Oracle Cloud, VMware, Databricks, Snowflake, Kafka Streams",
+    "libraries": [
+      { "id": "martinberger-ch/oracle-cloud-infrastructure-icons" }, { "id": "odraghi/vmware-architecture-design" },
+      { "id": "lukethorp/databricks-architecture-icons" }, { "id": "https-github-com-patrickcuba/snowflake-iconography" },
+      { "id": "hartmut-co-uk/kafka-streams-topology-design" }
+    ] },
+  { "topic": "kubernetes", "use_for": "Kubernetes clusters: pods, deployments, services, volumes, RBAC",
+    "libraries": [
+      { "id": "boemska-nik/kubernetes-icons", "examples": ["pod", "deploy", "svc", "ing", "ns", "cm", "secret", "pv", "pvc", "sts", "ds", "hpa", "cronjob"], "note": "Each item also has a '-text' variant with its name written in, such as 'pod-text'." },
+      { "id": "lowess/kubernetes-icons-set" }
+    ] },
+  { "topic": "system-design", "use_for": "Provider-neutral architecture: servers, databases, queues, caches, clients, networks, data sources",
+    "libraries": [
+      { "id": "rohanp/system-design", "examples": ["Application server", "Relational DB", "Object Storage", "Cold Storage"] },
+      { "id": "anna-pastushko/architecture-diagram-components" }, { "id": "mateuszbaransanok/it-icons" },
+      { "id": "dwelle/network-topology-icons" }, { "id": "samu_x86/network-elements" }, { "id": "oehrlis/db-eng" },
+      { "id": "pratheeshpm/basic-system-design" }, { "id": "arach/systems-design-components" }, { "id": "kvchitrapu/data-sources" },
+      { "id": "coexist/mq" }, { "id": "dday987/common-home-network-basics" }, { "id": "jgodoy/network-locations" },
+      { "id": "jgodoy/racks-and-servers-components" }
+    ] },
+  { "topic": "patterns", "use_for": "Named architecture patterns and modelling notations: cloud patterns, enterprise integration, C4, event storming, domain-driven design, hexagonal, Wardley maps",
+    "libraries": [
+      { "id": "michelcaradec/cloud-design-patterns" }, { "id": "stuc2010/enterprise-integration-patterns" },
+      { "id": "dmitry-burnyshev/c4-architecture" }, { "id": "tylerkron/event-storming" }, { "id": "cespin/domain-driven-design" },
+      { "id": "simalexan/wardley-maps-symbols" }
+    ] },
+  { "topic": "uml", "use_for": "UML activity, deployment and component diagrams, and information architecture",
+    "libraries": [
+      { "id": "https-github-com-papacrispy/uml-library-activity-diagram" }, { "id": "jordangeurtsen/uml-deployment-diagram" },
+      { "id": "jordangeurtsen/uml-component-diagram" }, { "id": "inwardmovement/information-architecture" }
+    ] },
+  { "topic": "logos", "use_for": "Logos of tools and products: data platforms, frameworks, CI, apps, operating systems",
+    "libraries": [
+      { "id": "chuqbach/data-platform", "examples": ["Kafka", "Spark", "Airflow", "dbt", "Databricks", "Elasticsearch", "Cassandra", "Trino", "Iceberg", "MinIO", "Superset"] },
+      { "id": "pclainchard/it-logos" }, { "id": "esteevens/logos" }, { "id": "selanas/it-logos" },
+      { "id": "kinghavok/some-common-cloud-apps" }, { "id": "farisology/data-science" }, { "id": "alexandertsukanov/elk-stack" },
+      { "id": "adamkdean/comms-platform-icons" }, { "id": "marwinburesch/github-icons" }, { "id": "madhusuthanan-b/html-css-js-icons" }
+    ] },
+  { "topic": "machine-learning", "use_for": "Neural network blocks and data processing steps",
+    "libraries": [ { "id": "yuelfei/deep-learning" }, { "id": "erlina/data-processing" } ] },
+  { "topic": "people", "use_for": "Users, actors and roles in a flow or a user journey",
+    "libraries": [ { "id": "youritjang/stick-figures" }, { "id": "dhtoran/stick-people" }, { "id": "gianpaima/stick-figures-collaboration" } ] },
+  { "topic": "devices", "use_for": "Hardware and office objects: phones and tablets, computers and parts, mail, parcels",
+    "libraries": [
+      { "id": "franky47/apple-devices-frames" }, { "id": "artem-anufrij-live-de/artem-s-icons" },
+      { "id": "rochacbruno/computer-parts" }, { "id": "m47812/office-items" }
+    ] },
+  { "topic": "icons", "use_for": "Everyday symbols: document, message, search, lock, home, chart, clipboard",
+    "libraries": [ { "id": "xxxdeveloper/icons" }, { "id": "ferminrp/awesome-icons" }, { "id": "xxxdeveloper/system-icons" } ] },
+  { "topic": "wireframes", "use_for": "Screen mockups: buttons, inputs, toggles, dropdowns, alerts, placeholders, whole mobile screens",
+    "libraries": [
+      { "id": "gabrielamacakova/basic-ux-wireframing-elements" }, { "id": "spfr/lo-fi-wireframing-kit" },
+      { "id": "marwinburesch/html-input-elements" }, { "id": "webkul/ecommerce-mobile-ui" }, { "id": "excacomp/mobile-kit" },
+      { "id": "xxxdeveloper/wireframing-placeholders" }, { "id": "dpalay/common-screen-resolutions" }
+    ] },
+  { "topic": "engineering", "use_for": "Electronics and process engineering: circuit components, logic gates, signal processing blocks, piping symbols",
+    "libraries": [
+      { "id": "mppowell/circuit-components" }, { "id": "aarondiel/logic-gates" }, { "id": "risjain/electrical-engineering" },
+      { "id": "robin-muller/digital-signal-processing" }, { "id": "kbentekik/piping-and-instrumentation-diagram-p-id" }
+    ] },
+  { "topic": "data-structures", "use_for": "Arrays, linked lists, trees and tables for teaching algorithms, and mathematical symbols",
+    "libraries": [ { "id": "intradeus/algorithms-and-data-structures-arrays-matrices-trees" }, { "id": "jjadup/mathematical-symbols" } ] }
+]

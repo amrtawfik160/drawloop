@@ -1,3 +1,6 @@
+import { CHART_KINDS } from "./server/chart.js";
+import { TOPICS as LIBRARY_TOPICS } from "./server/catalog.js";
+
 // The one place agent guidance lives. The CLI (`drawloop guide`), the MCP `guide` tool and the
 // MCP server instructions all read from here, so docs and skills point at it and never restate it.
 
@@ -78,6 +81,14 @@ Icons
   size is the longest side in pixels. label is written under the icon.
   An icon works like a shape: arrows attach to its id, layout places it, and you move it by id.
 
+Charts
+  {"id":"rev","type":"chart","chart":"column","title":"Revenue by quarter","unit":"k","data":[{"label":"Q1","value":120},{"label":"Q2","value":180}]}
+  A chart drawn from your numbers as ordinary shapes. chart is one of: ${CHART_KINDS.join(", ")}.
+  Several series: "labels":["Jan","Feb"],"series":[{"name":"2025","values":[4,6]},{"name":"2026","values":[5,9]}].
+  width and height set the box, default 420 by 280. unit is written after each value.
+  A chart works like a shape: arrows attach to its id and layout places it. Pass its id with new data to redraw it.
+  Use the real numbers you were given. With no numbers, describe the idea in a shape and say so, and leave the chart out.
+
 HTML cards
   {"type":"html","x":640,"y":100,"width":420,"height":300,"html":"<h2>Latency</h2><table>...</table>"}
   See guide topic "html".
@@ -130,7 +141,7 @@ Structure
 - Give each color one meaning and keep it. Three or four colors carry more than eight.
 - Keep a label to four words. Put the detail on a second line: "API\\nport 8080".
 - Label an arrow with what travels on it: "HTTPS", "order events", "reads".
-- Leave prose out of shapes. A paragraph goes in your reply, a table or chart goes in an HTML card.
+- Leave prose out of shapes. A paragraph goes in your reply, numbers go in an element of type chart, and a table goes in an HTML card.
 
 When you are unsure
 - Draw the uncertain part with a dashed stroke and end its label with a question mark.
@@ -170,7 +181,9 @@ Rules
 - Some libraries have unnamed items, listed as "item 3". You cannot choose those by name, so use the libraries from "top" unless the user names another.
 - An icon the user drags from their Library panel reaches you as one canvas edit: "Added a drawing of N grouped elements". Leave it where they put it.
 
-Topics in "top": aws, google-cloud, azure, kubernetes, system-design, patterns, logos, people, icons, wireframes, charts, uml, data-structures.`;
+- A chart item from a library is a picture of a chart with made-up values. For real numbers draw an element of type chart.
+
+Topics in "top": ${LIBRARY_TOPICS.join(", ")}.`;
 
 const TOPICS = { loop: LOOP, elements: ELEMENTS, diagrams: DIAGRAMS, icons: ICONS, html: HTML };
 
