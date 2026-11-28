@@ -1,0 +1,17 @@
+{
+  "name": "drawloop",
+  "owner": {
+    "name": "amrtawfik160",
+    "url": "https://github.com/amrtawfik160"
+  },
+  "metadata": {
+    "description": "drawloop: a live Excalidraw board your agent draws on, with a chat that sends your edits and notes back to it."
+  },
+  "plugins": [
+    {
+      "name": "drawloop",
+      "source": "./",
+      "description": "A live Excalidraw board your agent draws on, with a chat that sends your edits and notes back to it."
+    }
+  ]
+}

@@ -20,6 +20,14 @@ npm start        # run the board server on port 4747
 
 Tests that start the server set `DRAWLOOP_HOME` to a temp folder and listen on port 0.
 
+## Release
+
+1. Set the same version in `package.json` and `.claude-plugin/plugin.json`. A test fails when they differ.
+2. `npm publish`. It runs the tests and builds the web app into the package.
+3. Tag the commit `v<version>`, push the tag and create a GitHub release from it.
+
+The plugin and the skill both run `npx -y drawloop`, so a change reaches their users only once it is on npm.
+
 ## Rules
 
 - Plain ESM JavaScript, Node 20 or newer. No TypeScript, no build step for the server.

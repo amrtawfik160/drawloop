@@ -47,24 +47,32 @@ The panel on the right has three tabs and collapses to a narrow strip with Ctrl+
 drawloop needs Node 20 or newer.
 
 ```sh
-git clone https://github.com/amrtawfik160/drawloop
-cd drawloop
-npm install      # also builds the web app
-npm link         # puts `drawloop` on your PATH
+npm install -g drawloop
 ```
 
-To run it without cloning, replace `drawloop` with `npx -y github:amrtawfik160/drawloop` in any command below. The first run takes about half a minute while it builds.
+To run it with nothing installed, write `npx -y drawloop` in place of `drawloop` in any command below.
 
 ## Connect your agent
 
-Use either way. Both drive the same board with the same operations.
+Pick one. They all drive the same board with the same operations.
+
+### Claude Code plugin
+
+```
+/plugin marketplace add amrtawfik160/drawloop
+/plugin install drawloop@drawloop
+```
+
+On Claude Code 2.1.275 or later, one line does both: `/plugin install drawloop --marketplace amrtawfik160/drawloop`.
+
+The plugin adds the MCP server and the skill. It runs drawloop through `npx`, so there is nothing else to install.
 
 ### MCP
 
 Claude Code:
 
 ```sh
-claude mcp add drawloop -- drawloop mcp
+claude mcp add drawloop -- npx -y drawloop mcp
 ```
 
 Any other MCP client:
@@ -72,21 +80,26 @@ Any other MCP client:
 ```json
 {
   "mcpServers": {
-    "drawloop": { "command": "drawloop", "args": ["mcp"] }
+    "drawloop": { "command": "npx", "args": ["-y", "drawloop", "mcp"] }
   }
 }
 ```
 
 ### CLI and skill
 
+For an agent that runs shell commands. Install the skill with either line:
+
 ```sh
-drawloop install-skill            # copies the skill to .claude/skills/drawloop
-drawloop install-skill ~/.codex/skills
+npx skills add amrtawfik160/drawloop      # any agent the skills installer knows
+drawloop install-skill                    # copies it to .claude/skills/drawloop
+drawloop install-skill ~/.codex/skills    # or to a folder you name
 ```
 
 The skill tells the agent to run `drawloop guide`, which prints the workflow.
 
-Then ask your agent for a diagram: "Draw the architecture of this service on the drawloop board." The board opens at `http://127.0.0.1:4747`.
+### Then ask for a diagram
+
+"Draw the architecture of this service on the drawloop board." The agent gives you a link to the board, which runs on your machine at `http://127.0.0.1:4747`.
 
 ## Commands
 
@@ -233,9 +246,21 @@ Any reverse proxy works the same way. A request under a hostname that is not in 
 
 - `look` with an image and `mermaid` need the board open in a browser tab, because Excalidraw does the rendering. `look` as text works with no tab.
 - An HTML card shows as a placeholder box in a PNG.
-- The server listens on your machine only. It has no accounts and no sharing.
+- The server listens on your machine only and has no accounts. Anyone who can reach its port can use the board.
 - The network is used only by `library` (libraries.excalidraw.com) and `share` (excalidraw.com or ht-ml.app), and only when one of them is run.
 - `export` to HTML, SVG or PNG and `share page` need the board open in a browser tab.
+
+## Work on drawloop
+
+```sh
+git clone https://github.com/amrtawfik160/drawloop
+cd drawloop
+npm install      # also builds the web app
+npm test
+npm link         # puts this checkout's `drawloop` on your PATH
+```
+
+[AGENTS.md](AGENTS.md) has the rules for changing the code.
 
 ## Credits
 

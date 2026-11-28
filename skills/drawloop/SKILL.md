@@ -14,5 +14,5 @@ drawloop guide elements   # the element format for draw
 drawloop guide html       # HTML cards on the canvas
 ```
 
-If `drawloop` is not on the PATH, use `npx -y github:amrtawfik160/drawloop` in its place.
+If `drawloop` is not on the PATH, use `npx -y drawloop` in its place.
 With the drawloop MCP server connected, call its `guide` tool. The tools have the same names and arguments as the commands.

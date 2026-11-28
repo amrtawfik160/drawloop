@@ -2,6 +2,15 @@
   "name": "drawloop",
   "version": "0.1.0",
   "description": "A live Excalidraw board your coding agent draws on, with a chat sidebar that sends your edits and notes back to the agent.",
+  "homepage": "https://github.com/amrtawfik160/drawloop#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/amrtawfik160/drawloop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/amrtawfik160/drawloop/issues"
+  },
+  "author": "amrtawfik160 (https://github.com/amrtawfik160)",
   "type": "module",
   "bin": {
     "drawloop": "bin/drawloop.js"
@@ -20,7 +29,8 @@
     "dev": "vite",
     "start": "node bin/drawloop.js serve",
     "test": "node --test",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "prepublishOnly": "npm test"
   },
   "engines": {
     "node": ">=20"
@@ -28,9 +38,13 @@
   "keywords": [
     "excalidraw",
     "mcp",
+    "mcp-server",
     "agent",
+    "ai-agents",
+    "claude-code",
     "whiteboard",
     "diagram",
+    "architecture-diagram",
     "feedback",
     "cli"
   ],
