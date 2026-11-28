@@ -347,3 +347,36 @@ test("a laid-out arrow's label sits on the middle point of its route", async () 
     for (let i = 1; i < points.length; i += 1) assert.ok(Math.abs(points[i][0] - points[i - 1][0]) < 0.01 || Math.abs(points[i][1] - points[i - 1][1]) < 0.01, `${id} segment ${i} stays straight`);
   }
 });
+
+test("layout keeps the listed direction when an arrow loops back, and starts below a pinned title", async () => {
+  const board = new Board();
+  const result = await board.drawLaidOut(
+    [
+      { id: "title", type: "text", x: 100, y: 20, text: "Request path", fontSize: 28 },
+      { id: "sub", type: "text", x: 100, y: 62, text: "A note under the title", fontSize: 16 },
+      { id: "f", type: "frame", name: "A chat question" },
+      { id: "user", type: "rectangle", label: "Customer", frameId: "f" },
+      { id: "app", type: "rectangle", label: "App", frameId: "f" },
+      { id: "api", type: "rectangle", label: "API", frameId: "f" },
+      { id: "model", type: "rectangle", label: "Model", frameId: "f" },
+      { id: "stream", type: "rectangle", label: "Answer stream", frameId: "f" },
+      { type: "arrow", from: "user", to: "app" },
+      { type: "arrow", from: "app", to: "api" },
+      { type: "arrow", from: "api", to: "model" },
+      { type: "arrow", from: "model", to: "stream" },
+      { id: "back", type: "arrow", from: "stream", to: "app", label: "answer" },
+    ],
+    "right",
+  );
+  assert.deepEqual(result.errors, []);
+  const xs = ["user", "app", "api", "model", "stream"].map((id) => board.get(id).x);
+  assert.deepEqual([...xs].sort((a, b) => a - b), xs, "the steps run left to right in the order they were listed");
+  const back = board.get("back");
+  assert.equal(back.startBinding.elementId, "stream");
+  assert.equal(back.endBinding.elementId, "app");
+  const tip = back.points[back.points.length - 1];
+  const app = board.get("app");
+  assert.ok(Math.abs(back.x + tip[0] - (app.x + app.width / 2)) < app.width, "the loop arrow ends at the step it returns to");
+  const sub = board.get("sub");
+  assert.ok(board.get("f").y - 30 > sub.y + sub.height, "the frame and its name sit below the title lines");
+});

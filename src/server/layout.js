@@ -76,6 +76,29 @@ function sizeOf(board, skeleton, type) {
   return { width: skeleton.width ?? existing?.width ?? 160, height: skeleton.height ?? existing?.height ?? 80 };
 }
 
+/**
+ * The arrows that close a loop, found by walking the arrows in the order the agent listed them.
+ * A diagram is listed in the direction it flows, so the arrow that returns to an earlier step is
+ * the one to lay out backwards. Left to itself the layout engine may break the loop at a forward
+ * arrow instead, and then the whole flow runs the wrong way.
+ */
+function loopClosers(nodeIds, edges) {
+  const out = new Map(nodeIds.map((id) => [id, []]));
+  for (const edge of edges) out.get(edge.from).push(edge);
+  const state = new Map();
+  const closers = new Set();
+  const visit = (id) => {
+    state.set(id, "open");
+    for (const edge of out.get(id)) {
+      if (state.get(edge.to) === "open") closers.add(edge.id);
+      else if (!state.has(edge.to)) visit(edge.to);
+    }
+    state.set(id, "done");
+  };
+  for (const id of nodeIds) if (!state.has(id)) visit(id);
+  return closers;
+}
+
 function bounds(elements) {
   if (!elements.length) return null;
   return {
@@ -150,6 +173,12 @@ export async function planLayout(board, skeletons, direction = "right", origin =
     });
   }
 
+  // An arrow that closes a loop is given to the engine reversed, and its route is turned back after.
+  const closers = loopClosers([...nodes.keys()], edges);
+  for (const edge of edges) {
+    if (closers.has(edge.id)) Object.assign(edge.elk, { sources: [edge.to], targets: [edge.from] });
+  }
+
   const engine = await elk();
   const run = () =>
     engine.layout({
@@ -192,6 +221,13 @@ export async function planLayout(board, skeletons, direction = "right", origin =
   const before = bounds([...laidIds].map((id) => board.get(id)).filter(Boolean));
   const others = bounds(board.list().filter((el) => !laidIds.has(el.id) && !el.containerId && !LINEAR_TYPES.has(el.type)));
   const anchor = origin ?? (before ? { x: before.minX, y: before.minY } : others ? { x: others.maxX + 120, y: others.minY } : { x: 100, y: 100 });
+  // A title the agent placed by hand in the same call stays clear: the block starts below it,
+  // with room for a frame's name above the frame.
+  if (!origin && !before) {
+    const pinned = input.filter((s) => !LINEAR_TYPES.has(typeOf(s)) && placed(s) && !nodes.has(s.id));
+    const bottoms = pinned.filter((s) => s.x < anchor.x + 800).map((s) => s.y + sizeOf(board, s, typeOf(s)).height);
+    if (bottoms.length) anchor.y = Math.max(anchor.y, Math.max(...bottoms) + 48);
+  }
 
   for (const [id, node] of nodes) {
     const position = absolute.get(id);
@@ -217,6 +253,7 @@ export async function planLayout(board, skeletons, direction = "right", origin =
       x: anchor.x + base.x + p.x,
       y: anchor.y + base.y + p.y,
     }));
+    if (closers.has(edge.id)) points.reverse();
     // ELK ends an edge on the shape's border. Excalidraw arrows stop a few pixels short of it.
     points[0] = pullOut(points[0], points[1]);
     points[points.length - 1] = pullOut(points[points.length - 1], points[points.length - 2]);
