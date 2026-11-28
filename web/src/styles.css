@@ -218,22 +218,128 @@
   background: color-mix(in srgb, var(--dl-primary) 35%, transparent);
 }
 
-.dl-chat {
-  display: flex;
-  flex: 0 0 var(--dl-chat-width);
-  flex-direction: column;
-  min-width: 0;
+/* The column on the right. It holds the open panel or, when collapsed, the rail. */
+.dl-side {
+  flex: 0 0 auto;
+  width: var(--dl-chat-width);
   height: 100%;
   border-left: 1px solid var(--dl-line);
   background: var(--dl-bg);
+  overflow: hidden;
+  transition: width 0.18s ease;
+}
+
+.dl-chat-collapsed .dl-side {
+  width: 52px;
+}
+
+.dl-resizing .dl-side {
+  transition: none;
+}
+
+.dl-side-open {
+  width: var(--dl-chat-width);
+  height: 100%;
+}
+
+.dl-side-open[hidden] {
+  display: none;
+}
+
+.dl-chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+
+.dl-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 52px;
+  height: 100%;
+  padding: 10px 0;
+}
+
+.dl-rail-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--dl-muted) !important;
+}
+
+.dl-rail-item:hover {
+  background: var(--dl-surface);
+  color: var(--dl-ink) !important;
+}
+
+.dl-rail-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.dl-rail-item .dl-dot {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  border: 2px solid var(--dl-bg);
+  width: 11px;
+  height: 11px;
+}
+
+.dl-rail-item .dl-badge {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+}
+
+.dl-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dl-muted);
+}
+
+.dl-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dl-surface);
+  color: var(--dl-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dl-badge-new {
+  background: #e03131;
+  color: #fff;
+}
+
+.dl-badge-unsent {
+  background: var(--dl-sticky-line);
+  color: #3d3000;
 }
 
 .dl-chat-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 10px 10px 16px;
-  border-bottom: 1px solid var(--dl-line);
+  gap: 8px;
+  padding: 10px 10px 10px;
 }
 
 .dl-chat-title {
@@ -258,18 +364,12 @@
   font-size: 12.5px;
 }
 
-.dl-presence i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--dl-muted);
-}
-
 .dl-presence-listening {
   color: var(--dl-ok);
 }
 
-.dl-presence-listening i {
+.dl-presence-listening.dl-dot,
+.dl-presence-listening .dl-dot {
   background: var(--dl-ok);
 }
 
@@ -277,7 +377,8 @@
   color: var(--dl-primary);
 }
 
-.dl-presence-working i {
+.dl-presence-working.dl-dot,
+.dl-presence-working .dl-dot {
   background: var(--dl-primary);
   animation: dl-pulse 1.2s ease-in-out infinite;
 }
@@ -288,39 +389,235 @@
   }
 }
 
-.dl-follow,
 .dl-icon-button {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  width: 32px;
   height: 32px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--dl-muted) !important;
 }
 
-.dl-follow {
-  padding: 0 10px;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.dl-icon-button {
-  width: 32px;
-}
-
-.dl-follow:hover,
-.dl-icon-button:hover {
+.dl-icon-button:hover:not(:disabled),
+.dl-icon-button[aria-expanded="true"] {
   background: var(--dl-surface);
   color: var(--dl-ink) !important;
 }
 
-.dl-follow.dl-on {
-  background: var(--dl-tint);
+.dl-icon-button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* Tabs: the chat, what the board found wrong, and earlier versions. */
+.dl-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 12px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--dl-surface);
+}
+
+.dl-tabs + * {
+  margin-top: 10px;
+  border-top: 1px solid var(--dl-line);
+}
+
+.dl-tabs button {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dl-muted) !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dl-tabs button:hover {
+  color: var(--dl-ink) !important;
+}
+
+.dl-tabs button.dl-on {
+  background: var(--dl-bg);
+  color: var(--dl-ink) !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.dl-tabs .dl-badge {
+  background: color-mix(in srgb, var(--dl-ink) 10%, transparent);
+}
+
+.dl-menu {
+  position: relative;
+}
+
+.dl-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  width: 290px;
+  padding: 6px;
+  border: 1px solid var(--dl-line);
+  border-radius: 12px;
+  background: var(--dl-bg);
+  box-shadow: var(--dl-shadow);
+}
+
+.dl-menu-list button {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+}
+
+.dl-menu-list button:hover:not(:disabled) {
+  background: var(--dl-surface);
+}
+
+.dl-menu-list button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.dl-menu-list small {
+  display: block;
+  color: var(--dl-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dl-menu-check {
+  display: inline-flex;
+  flex: 0 0 16px;
+  justify-content: center;
+  margin-top: 3px;
+  color: var(--dl-primary);
+}
+
+/* Issues and History share one panel layout. */
+.dl-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+}
+
+.dl-panel-empty {
+  justify-content: center;
+  color: var(--dl-muted);
+  text-align: center;
+}
+
+.dl-panel-empty strong {
+  margin-bottom: 6px;
+  color: var(--dl-ink);
+  font: 20px/1.2 Excalifont, Assistant, sans-serif;
+}
+
+.dl-panel-empty p {
+  margin: 0 auto;
+  max-width: 30ch;
+  text-wrap: pretty;
+}
+
+.dl-panel-lead {
+  margin: 0 0 10px;
+  color: var(--dl-muted);
+  font-size: 13px;
+}
+
+.dl-issue-list,
+.dl-round-list {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dl-issue-list li,
+.dl-round-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--dl-line);
+}
+
+.dl-issue-list label {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.dl-issue-list input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--dl-primary);
+}
+
+.dl-round-list div {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dl-round-list strong {
+  font-weight: 600;
+}
+
+.dl-round-list span {
+  color: var(--dl-muted);
+  font-size: 12.5px;
+}
+
+.dl-link {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--dl-primary) !important;
+  font-weight: 600;
+}
+
+.dl-link:hover {
+  text-decoration: underline;
+}
+
+.dl-panel-actions {
+  position: sticky;
+  bottom: -16px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 -16px -16px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--dl-line);
+  background: var(--dl-bg);
 }
 
 /* ---- messages ----------------------------------------------------------- */
@@ -533,6 +830,10 @@
   font-weight: 600;
 }
 
+.dl-receipt button + button {
+  margin-left: 8px;
+}
+
 .dl-receipt button:hover,
 .dl-activity button:hover {
   text-decoration: underline;
@@ -582,6 +883,89 @@
   }
 }
 
+/* Quick answers under a question from the agent. */
+.dl-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.dl-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--dl-primary);
+  border-radius: 999px;
+  background: var(--dl-bg);
+  color: var(--dl-primary) !important;
+  font-weight: 600;
+  text-align: left;
+}
+
+.dl-options button:hover:not(:disabled) {
+  background: var(--dl-tint);
+}
+
+.dl-options button:disabled {
+  border-color: var(--dl-line);
+  color: var(--dl-muted) !important;
+  cursor: default;
+}
+
+.dl-options button.dl-chosen {
+  border-color: var(--dl-primary);
+  background: var(--dl-primary);
+  color: var(--dl-primary-ink) !important;
+}
+
+.dl-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.dl-field .dl-thumbs {
+  margin: 0;
+  padding: 8px 10px 0;
+}
+
+.dl-thumb {
+  position: relative;
+  display: inline-flex;
+}
+
+.dl-thumb img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--dl-line);
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.dl-thumb button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--dl-line);
+  border-radius: 50%;
+  background: var(--dl-bg);
+  color: var(--dl-ink) !important;
+}
+
+.dl-hint-error {
+  color: #e03131;
+}
+
 /* ---- chips -------------------------------------------------------------- */
 
 .dl-chips {
@@ -594,7 +978,9 @@
 .dl-chip {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   max-width: 100%;
+  padding: 2px 8px 2px 6px;
   border: 1px solid color-mix(in srgb, var(--dl-primary) 40%, transparent);
   border-radius: 7px;
   background: var(--dl-bg);
@@ -602,23 +988,12 @@
   font-size: 12.5px;
 }
 
-.dl-chip-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 2px 8px 2px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-}
-
-.dl-chip-main svg {
+.dl-chip svg {
   flex: 0 0 auto;
   color: var(--dl-primary);
 }
 
-.dl-chip-main:hover {
+.dl-chip:hover {
   background: var(--dl-tint);
 }
 
@@ -727,12 +1102,18 @@
 
 .dl-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
+.dl-actions .dl-icon-button {
+  margin-right: auto;
+}
+
 .dl-hint {
-  flex: 1 1 auto;
+  flex: 1 0 100%;
+  order: -1;
   min-width: 0;
   color: var(--dl-muted);
   font-size: 12px;
@@ -775,36 +1156,59 @@
 
 /* On a phone the chat is a sheet over the lower part of the board. */
 @media (max-width: 760px) {
-  .dl-resizer {
+  .dl-resizer,
+  .dl-rail {
     display: none;
   }
 
-  .dl-chat {
+  .dl-side,
+  .dl-chat-collapsed .dl-side {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 20;
-    flex-basis: auto;
+    width: 100%;
     height: min(64dvh, 560px);
     padding-bottom: env(safe-area-inset-bottom);
     border-top: 1px solid var(--dl-line);
     border-left: 0;
     border-radius: 16px 16px 0 0;
     box-shadow: var(--dl-shadow);
+    transition: none;
+  }
+
+  .dl-chat-collapsed .dl-side {
+    display: none;
+  }
+
+  .dl-side-open {
+    width: 100%;
   }
 
   .dl-hint {
     display: none;
   }
 
-  .dl-actions {
-    justify-content: flex-end;
+  .dl-hint.dl-hint-error {
+    display: block;
+  }
+}
+
+/* The top bar button is the collapsed panel on a phone only. */
+@media (min-width: 761px) {
+  .dl-toggle {
+    display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dl-presence-working i,
+  .dl-presence-working .dl-dot,
+  .dl-presence-working.dl-dot,
   .dl-working i {
     animation: none;
+  }
+
+  .dl-side {
+    transition: none;
   }
 
   .dl-mark-agent {

@@ -1,10 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AgentMark, CloseIcon, CopyIcon, EyeIcon, SendIcon, ShapeGlyph } from "./icons.jsx";
+import { History, Issues } from "./Panels.jsx";
+import {
+  AgentMark,
+  ChatIcon,
+  CheckIcon,
+  CloseIcon,
+  CollapseIcon,
+  CopyIcon,
+  ExpandIcon,
+  HistoryIcon,
+  ImageIcon,
+  MoreIcon,
+  SendIcon,
+  ShapeGlyph,
+  WarningIcon,
+} from "./icons.jsx";
+import { clock, plural, withoutIds } from "./text.js";
 
 const PRESENCE = {
   listening: "Agent is listening",
   working: "Agent is working",
   away: "No agent is waiting",
+  ended: "Session ended",
+  offline: "Reconnecting",
 };
 
 const RECEIPT = {
@@ -14,16 +32,17 @@ const RECEIPT = {
 };
 
 const CONNECT_COMMAND = "claude mcp add drawloop -- drawloop mcp";
+const MAX_IMAGES = 6;
+const SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘I" : "Ctrl+I";
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
-function clock(iso) {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
-
-/** Edit sentences are written for the agent and carry element ids. People do not need the ids. */
-const withoutIds = (line) => line.replace(/ \([^(),\s]+\)/g, "");
 
 function inline(text, keyPrefix) {
   return String(text)
@@ -95,28 +114,21 @@ function Markdown({ text }) {
   });
 }
 
-function TargetChip({ target, onShow, onHover, onRemove }) {
+function TargetChip({ target, onShow, onHover }) {
   return (
-    <span className="dl-chip">
-      <button
-        type="button"
-        className="dl-chip-main"
-        onClick={() => onShow([target.id])}
-        onMouseEnter={() => onHover([target.id])}
-        onMouseLeave={() => onHover(null)}
-        onFocus={() => onHover([target.id])}
-        onBlur={() => onHover(null)}
-        title="Show on the board"
-      >
-        <ShapeGlyph type={target.type} />
-        <span className="dl-chip-label">{target.label || target.kind}</span>
-      </button>
-      {onRemove ? (
-        <button type="button" className="dl-chip-x" onClick={onRemove} aria-label="Detach from this note">
-          <CloseIcon size={12} />
-        </button>
-      ) : null}
-    </span>
+    <button
+      type="button"
+      className="dl-chip"
+      onClick={() => onShow([target.id])}
+      onMouseEnter={() => onHover([target.id])}
+      onMouseLeave={() => onHover(null)}
+      onFocus={() => onHover([target.id])}
+      onBlur={() => onHover(null)}
+      title="Show on the board"
+    >
+      <ShapeGlyph type={target.type} />
+      <span className="dl-chip-label">{target.label || target.kind}</span>
+    </button>
   );
 }
 
@@ -132,6 +144,26 @@ function Chips({ targets, onShow, onHover, max = 12 }) {
   );
 }
 
+function Thumbs({ images, onRemove }) {
+  if (!images?.length) return null;
+  return (
+    <div className="dl-thumbs">
+      {images.map((id) => (
+        <span key={id} className="dl-thumb">
+          <a href={`/attachments/${id}`} target="_blank" rel="noreferrer">
+            <img src={`/attachments/${id}`} alt="Attached image" />
+          </a>
+          {onRemove ? (
+            <button type="button" onClick={() => onRemove(id)} aria-label="Remove the image">
+              <CloseIcon size={11} />
+            </button>
+          ) : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function activityText(counts = {}) {
   if (counts.restored) return "Agent restored a checkpoint";
   const parts = [];
@@ -141,7 +173,8 @@ function activityText(counts = {}) {
   return `Agent ${parts.join(", ") || "updated the board"}`;
 }
 
-function Message({ message, onShow, onHover }) {
+function Message({ message, onShow, onHover, onAnswer }) {
+  if (message.role === "system") return <li className="dl-activity">{message.text}</li>;
   if (message.role === "activity") {
     return (
       <li className="dl-activity">
@@ -163,6 +196,22 @@ function Message({ message, onShow, onHover }) {
             <Markdown text={message.text} />
             <Chips targets={message.targets} onShow={onShow} onHover={onHover} />
           </div>
+          {message.options?.length ? (
+            <div className="dl-options">
+              {message.options.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={message.answered === option ? "dl-chosen" : ""}
+                  disabled={message.answered !== undefined}
+                  onClick={() => onAnswer(message, option)}
+                >
+                  {message.answered === option ? <CheckIcon /> : null}
+                  {option}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <span className="dl-receipt">{clock(message.at)}</span>
         </div>
       </li>
@@ -172,8 +221,14 @@ function Message({ message, onShow, onHover }) {
     <li className="dl-message dl-mine">
       <div className="dl-bubble">
         <Chips targets={message.targets} onShow={onShow} onHover={onHover} />
+        <Thumbs images={message.images} />
         {message.text ? <p>{message.text}</p> : null}
-        {message.edits ? <p className="dl-edits-tag">{message.text ? "with " : ""}{plural(message.edits, "board edit")}</p> : null}
+        {message.edits ? (
+          <p className="dl-edits-tag">
+            {message.text ? "with " : ""}
+            {plural(message.edits, "board edit")}
+          </p>
+        ) : null}
       </div>
       <span className={`dl-receipt dl-receipt-${message.status}`}>
         {clock(message.at)}, {RECEIPT[message.status] ?? "sent"}
@@ -184,15 +239,6 @@ function Message({ message, onShow, onHover }) {
 
 function EmptyState({ away }) {
   const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(CONNECT_COMMAND);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard access can be refused. The command stays selectable.
-    }
-  };
   return (
     <li className="dl-empty">
       <strong>Draw with your agent</strong>
@@ -204,10 +250,19 @@ function EmptyState({ away }) {
       {away ? (
         <div className="dl-connect">
           <span>No agent is connected yet. In Claude Code, run</span>
-          <button type="button" onClick={copy} title="Copy the command">
+          <button
+            type="button"
+            title="Copy the command"
+            onClick={async () => {
+              setCopied(await copyText(CONNECT_COMMAND));
+              setTimeout(() => setCopied(false), 1600);
+            }}
+          >
             <code>{CONNECT_COMMAND}</code>
             <CopyIcon />
-            <span className="dl-copied" role="status">{copied ? "Copied" : ""}</span>
+            <span className="dl-copied" role="status">
+              {copied ? "Copied" : ""}
+            </span>
           </button>
           <span>then ask it to draw on the drawloop board.</span>
         </div>
@@ -224,13 +279,134 @@ function loadDraft(key) {
   }
 }
 
-export function Chat({ board, connected, messages, presence, pending, targets, follow, focusSignal, onToggleFollow, onClose, onSend, onShow, onHover }) {
+function Menu({ follow, ended, onToggleFollow, onEnd }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event) => {
+      if (event.type === "keydown" ? event.key === "Escape" : !ref.current?.contains(event.target)) setOpen(false);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div className="dl-menu" ref={ref}>
+      <button type="button" className="dl-icon-button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="More actions">
+        <MoreIcon />
+      </button>
+      {open ? (
+        <div className="dl-menu-list" role="menu">
+          <button type="button" role="menuitemcheckbox" aria-checked={follow} onClick={onToggleFollow}>
+            <span className="dl-menu-check">{follow ? <CheckIcon /> : null}</span>
+            <span>
+              Follow the agent
+              <small>Scroll the board to each change it makes</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={async () => {
+              setCopied(await copyText(CONNECT_COMMAND));
+              setTimeout(() => setCopied(false), 1600);
+            }}
+          >
+            <span className="dl-menu-check">{copied ? <CheckIcon /> : <CopyIcon />}</span>
+            <span>
+              {copied ? "Copied" : "Copy the agent setup command"}
+              <small>{CONNECT_COMMAND}</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={ended}
+            onClick={() => {
+              onEnd();
+              setOpen(false);
+            }}
+          >
+            <span className="dl-menu-check" />
+            <span>
+              End the session
+              <small>{ended ? "Already ended. Send a message to start again." : "Tells the agent to stop waiting on this board"}</small>
+            </span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The collapsed panel: a narrow strip that still shows what needs attention. */
+export function Rail({ state, unread, unsent, issues, onExpand }) {
+  return (
+    <aside className="dl-rail" aria-label="Chat with the agent, collapsed">
+      <button type="button" className="dl-icon-button" onClick={() => onExpand("chat")} aria-label={`Open the panel (${SHORTCUT})`} title={`Open the panel (${SHORTCUT})`}>
+        <ExpandIcon />
+      </button>
+      <button type="button" className="dl-rail-item" onClick={() => onExpand("chat")} title={unread ? `${plural(unread, "new reply")}. ${PRESENCE[state]}` : PRESENCE[state]}>
+        <ChatIcon />
+        <i className={`dl-dot dl-presence-${state}`} aria-hidden="true" />
+        {unread ? <b className="dl-badge dl-badge-new">{unread}</b> : null}
+      </button>
+      {unsent ? (
+        <button type="button" className="dl-rail-item" onClick={() => onExpand("chat")} title={`${unsent} not sent yet`}>
+          <SendIcon />
+          <b className="dl-badge dl-badge-unsent">{unsent}</b>
+        </button>
+      ) : null}
+      {issues ? (
+        <button type="button" className="dl-rail-item" onClick={() => onExpand("issues")} title={plural(issues, "layout issue")}>
+          <WarningIcon />
+          <b className="dl-badge">{issues}</b>
+        </button>
+      ) : null}
+    </aside>
+  );
+}
+
+export function Chat({
+  board,
+  connected,
+  messages,
+  presence,
+  ended,
+  pending,
+  issues,
+  rounds,
+  targets,
+  follow,
+  focusSignal,
+  tab,
+  onTab,
+  onToggleFollow,
+  onCollapse,
+  onSend,
+  onEnd,
+  onRestore,
+  onUpload,
+  onShow,
+  onHover,
+  onUnsent,
+}) {
   const storageKey = `drawloop-draft:${board?.file ?? ""}`;
   const [draft, setDraft] = useState("");
   const [queued, setQueued] = useState([]);
+  const [images, setImages] = useState([]);
+  const [uploading, setUploading] = useState(0);
+  const [error, setError] = useState("");
   const [detachedKey, setDetachedKey] = useState(null);
+  const [editTargets, setEditTargets] = useState(null);
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const fileRef = useRef(null);
   const stuckToEnd = useRef(true);
   const targetKey = targets.map((t) => t.id).join(",");
 
@@ -240,21 +416,24 @@ export function Chat({ board, connected, messages, presence, pending, targets, f
     const saved = loadDraft(storageKey);
     setDraft(saved.draft ?? "");
     setQueued(Array.isArray(saved.queued) ? saved.queued : []);
+    setImages(Array.isArray(saved.images) ? saved.images : []);
   }, [storageKey, board?.file]);
 
   useEffect(() => {
     if (!board?.file) return;
     try {
-      window.sessionStorage.setItem(storageKey, JSON.stringify({ draft, queued }));
+      window.sessionStorage.setItem(storageKey, JSON.stringify({ draft, queued, images }));
     } catch {
       // Storage can be blocked. The draft then lasts until the tab reloads.
     }
-  }, [storageKey, board?.file, draft, queued]);
+  }, [storageKey, board?.file, draft, queued, images]);
+
+  useEffect(() => onUnsent(queued.length), [queued.length, onUnsent]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list && stuckToEnd.current) list.scrollTop = list.scrollHeight;
-  }, [messages, queued.length, presence]);
+  }, [messages, queued.length, presence, tab]);
 
   // The field is as tall as its text. It is measured again when the panel changes width,
   // because a measurement taken before the panel has its final width is too tall.
@@ -269,35 +448,69 @@ export function Chat({ board, connected, messages, presence, pending, targets, f
     const observer = new ResizeObserver(fit);
     observer.observe(input.parentElement);
     return () => observer.disconnect();
-  }, [draft]);
+  }, [draft, tab]);
 
   useEffect(() => {
     if (focusSignal) inputRef.current?.focus();
   }, [focusSignal]);
 
-  // A selection left over from the last note does not attach itself to the next one.
-  const attached = detachedKey === targetKey ? [] : targets;
+  // A note taken back for editing keeps the shapes it was about. Otherwise the selection
+  // attaches, unless it is left over from the note before.
+  const attached = editTargets ?? (detachedKey === targetKey ? [] : targets);
   const text = draft.trim();
-  const canSend = connected && Boolean(text || queued.length || pending.count);
+  const hasNote = Boolean(text || images.length);
+  const canSend = connected && !uploading && Boolean(hasNote || queued.length || pending.count);
+
+  const clearComposer = () => {
+    setDraft("");
+    setImages([]);
+    setEditTargets(null);
+    setDetachedKey(targetKey);
+    setError("");
+  };
 
   const addNote = () => {
-    if (!text) return;
-    setQueued((notes) => [...notes, { key: `${Date.now()}-${notes.length}`, text, targets: attached }]);
-    setDraft("");
-    setDetachedKey(targetKey);
+    if (!hasNote || uploading) return;
+    setQueued((notes) => [...notes, { key: `${Date.now()}-${notes.length}`, text, targets: attached, images }]);
+    clearComposer();
   };
 
   const send = () => {
     if (!canSend) return;
-    const notes = [...queued, ...(text ? [{ text, targets: attached }] : [])].map((note) => ({
+    const notes = [...queued, ...(hasNote ? [{ text, targets: attached, images }] : [])].map((note) => ({
       text: note.text,
       targets: note.targets.map((t) => t.id),
+      images: note.images ?? [],
     }));
     if (onSend(notes) === false) return;
     stuckToEnd.current = true;
     setQueued([]);
-    setDraft("");
-    setDetachedKey(targetKey);
+    clearComposer();
+  };
+
+  const editNote = (note) => {
+    setQueued((notes) => notes.filter((n) => n.key !== note.key));
+    setDraft(note.text);
+    setImages(note.images ?? []);
+    setEditTargets(note.targets);
+    inputRef.current?.focus();
+  };
+
+  const attach = async (files) => {
+    const picked = [...files].filter((file) => file.type.startsWith("image/")).slice(0, MAX_IMAGES - images.length);
+    if (!picked.length) return;
+    setError("");
+    setUploading((n) => n + picked.length);
+    for (const file of picked) {
+      try {
+        const id = await onUpload(file);
+        setImages((list) => (list.includes(id) ? list : [...list, id]));
+      } catch (failure) {
+        setError(failure.message);
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
   };
 
   const onKeyDown = (event) => {
@@ -307,119 +520,198 @@ export function Chat({ board, connected, messages, presence, pending, targets, f
     else send();
   };
 
-  const state = connected ? presence : "offline";
-  const sendLabel = !text && !queued.length && pending.count ? `Send ${plural(pending.count, "edit")}` : queued.length ? `Send ${queued.length + (text ? 1 : 0)} notes` : "Send";
-  const hint = !connected
-    ? "Reconnecting. Your notes are kept."
-    : presence === "away"
-      ? "No agent is waiting. Your message is kept for the next one."
-      : "Enter to send. Alt+Enter to add a note.";
+  const state = !connected ? "offline" : ended ? "ended" : presence;
+  const noteCount = queued.length + (hasNote ? 1 : 0);
+  const sendLabel = noteCount > 1 ? `Send ${noteCount} notes` : !hasNote && !queued.length && pending.count ? `Send ${plural(pending.count, "edit")}` : "Send";
+  const hint = error
+    ? error
+    : !connected
+      ? "Reconnecting. Your notes are kept."
+      : ended
+        ? "Session ended. A new message starts it again."
+        : presence === "away"
+          ? "No agent is waiting. Your message is kept for the next one."
+          : "Enter to send. Alt+Enter to add a note.";
+
+  const tabs = [
+    { id: "chat", label: "Chat", icon: <ChatIcon /> },
+    { id: "issues", label: "Issues", icon: <WarningIcon />, count: issues.length },
+    { id: "history", label: "History", icon: <HistoryIcon />, count: rounds.length },
+  ];
 
   return (
     <aside className="dl-chat" aria-label="Chat with the agent">
       <header className="dl-chat-head">
+        <button type="button" className="dl-icon-button" onClick={onCollapse} aria-label={`Collapse the panel (${SHORTCUT})`} title={`Collapse (${SHORTCUT})`}>
+          <CollapseIcon />
+        </button>
         <div className="dl-chat-title">
           <strong title={board?.file}>{board?.name?.replace(/\.excalidraw$/, "") ?? "Board"}</strong>
           <span className={`dl-presence dl-presence-${state}`}>
-            <i aria-hidden="true" />
-            {connected ? PRESENCE[presence] : "Reconnecting"}
+            <i className="dl-dot" aria-hidden="true" />
+            {PRESENCE[state]}
           </span>
         </div>
-        <button type="button" className={`dl-follow${follow ? " dl-on" : ""}`} onClick={onToggleFollow} aria-pressed={follow} title="Scroll the board to each change the agent makes">
-          <EyeIcon />
-          Follow
-        </button>
-        <button type="button" className="dl-icon-button" onClick={onClose} aria-label="Close the chat">
-          <CloseIcon />
-        </button>
+        <Menu follow={follow} ended={ended} onToggleFollow={onToggleFollow} onEnd={onEnd} />
       </header>
 
-      <ol
-        className="dl-messages"
-        ref={listRef}
-        onScroll={(event) => {
-          const list = event.currentTarget;
-          stuckToEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-        }}
-      >
-        {messages.length === 0 && queued.length === 0 ? <EmptyState away={connected && presence === "away"} /> : null}
-        {messages.map((message) => (
-          <Message key={message.id} message={message} onShow={onShow} onHover={onHover} />
+      <div className="dl-tabs" role="tablist">
+        {tabs.map((item) => (
+          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? "dl-on" : ""} onClick={() => onTab(item.id)}>
+            {item.icon}
+            {item.label}
+            {item.count ? <b className="dl-badge">{item.count}</b> : null}
+          </button>
         ))}
-        {connected && presence === "working" ? (
-          <li className="dl-message dl-theirs dl-working" aria-label="The agent is working on your notes">
-            <AgentMark />
-            <div className="dl-bubble">
-              <i />
-              <i />
-              <i />
-            </div>
-          </li>
-        ) : null}
-        {queued.map((note) => (
-          <li key={note.key} className="dl-message dl-mine dl-queued">
-            <div className="dl-bubble">
-              <Chips targets={note.targets} onShow={onShow} onHover={onHover} />
-              <p>{note.text}</p>
-            </div>
-            <span className="dl-receipt">
-              Not sent yet.{" "}
-              <button type="button" onClick={() => setQueued((notes) => notes.filter((n) => n.key !== note.key))}>
-                Remove
-              </button>
-            </span>
-          </li>
-        ))}
-      </ol>
+      </div>
 
-      <footer className="dl-composer">
-        {pending.count ? (
-          <details className="dl-pending">
-            <summary>
-              {plural(pending.count, "board edit")} not sent yet
-            </summary>
-            <ul>
-              {pending.summary.map((line, i) => (
-                <li key={i}>{withoutIds(line)}</li>
-              ))}
-              {pending.count > pending.summary.length ? <li>and {pending.count - pending.summary.length} more</li> : null}
-            </ul>
-          </details>
-        ) : null}
-        <div className="dl-field">
-          {attached.length ? (
-            <div className="dl-chips dl-attached">
-              <span className="dl-more">About</span>
-              {attached.slice(0, 4).map((target) => (
-                <TargetChip key={target.id} target={target} onShow={onShow} onHover={onHover} />
-              ))}
-              {attached.length > 4 ? <span className="dl-more">and {attached.length - 4} more</span> : null}
-              <button type="button" className="dl-chip-x" onClick={() => setDetachedKey(targetKey)} aria-label="Write without the selection">
-                <CloseIcon size={12} />
+      {tab === "issues" ? (
+        <Issues
+          issues={issues}
+          onShow={onShow}
+          onHover={onHover}
+          onQueue={(note) => {
+            setQueued((notes) => [...notes, { key: `${Date.now()}-${notes.length}`, images: [], ...note }]);
+            onTab("chat");
+          }}
+        />
+      ) : null}
+      {tab === "history" ? <History rounds={rounds} onRestore={onRestore} /> : null}
+
+      {tab === "chat" ? (
+        <>
+          <ol
+            className="dl-messages"
+            ref={listRef}
+            onScroll={(event) => {
+              const list = event.currentTarget;
+              stuckToEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+            }}
+          >
+            {messages.length === 0 && queued.length === 0 ? <EmptyState away={connected && presence === "away"} /> : null}
+            {messages.map((message) => (
+              <Message
+                key={message.id}
+                message={message}
+                onShow={onShow}
+                onHover={onHover}
+                onAnswer={(question, option) => onSend([{ text: option, targets: [], images: [], answers: question.id }])}
+              />
+            ))}
+            {connected && !ended && presence === "working" ? (
+              <li className="dl-message dl-theirs dl-working" aria-label="The agent is working on your notes">
+                <AgentMark />
+                <div className="dl-bubble">
+                  <i />
+                  <i />
+                  <i />
+                </div>
+              </li>
+            ) : null}
+            {queued.map((note) => (
+              <li key={note.key} className="dl-message dl-mine dl-queued">
+                <div className="dl-bubble">
+                  <Chips targets={note.targets.filter((t) => t.label || t.kind !== "element")} onShow={onShow} onHover={onHover} />
+                  <Thumbs images={note.images} />
+                  <p>{note.text}</p>
+                </div>
+                <span className="dl-receipt">
+                  Not sent yet.{" "}
+                  <button type="button" onClick={() => editNote(note)}>
+                    Edit
+                  </button>{" "}
+                  <button type="button" onClick={() => setQueued((notes) => notes.filter((n) => n.key !== note.key))}>
+                    Remove
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ol>
+
+          <footer className="dl-composer">
+            {pending.count ? (
+              <details className="dl-pending">
+                <summary>{plural(pending.count, "board edit")} not sent yet</summary>
+                <ul>
+                  {pending.summary.map((line, i) => (
+                    <li key={i}>{withoutIds(line)}</li>
+                  ))}
+                  {pending.count > pending.summary.length ? <li>and {pending.count - pending.summary.length} more</li> : null}
+                </ul>
+              </details>
+            ) : null}
+            <div
+              className="dl-field"
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                attach(event.dataTransfer.files);
+              }}
+            >
+              {attached.length ? (
+                <div className="dl-chips dl-attached">
+                  <span className="dl-more">About</span>
+                  {attached.slice(0, 4).map((target) => (
+                    <TargetChip key={target.id} target={target} onShow={onShow} onHover={onHover} />
+                  ))}
+                  {attached.length > 4 ? <span className="dl-more">and {attached.length - 4} more</span> : null}
+                  <button
+                    type="button"
+                    className="dl-chip-x"
+                    onClick={() => {
+                      setEditTargets(null);
+                      setDetachedKey(targetKey);
+                    }}
+                    aria-label="Write without these shapes"
+                    title="Write without these shapes"
+                  >
+                    <CloseIcon size={12} />
+                  </button>
+                </div>
+              ) : null}
+              <Thumbs images={images} onRemove={(id) => setImages((list) => list.filter((item) => item !== id))} />
+              <textarea
+                ref={inputRef}
+                rows={1}
+                value={draft}
+                placeholder={attached.length ? "What should change here?" : "Message the agent"}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={onKeyDown}
+                onPaste={(event) => {
+                  if (event.clipboardData.files.length) attach(event.clipboardData.files);
+                }}
+                aria-label="Message the agent"
+              />
+            </div>
+            <div className="dl-actions">
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                hidden
+                onChange={(event) => {
+                  attach(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+              <button type="button" className="dl-icon-button" onClick={() => fileRef.current?.click()} disabled={images.length >= MAX_IMAGES} aria-label="Attach an image" title="Attach an image. You can also paste or drop one.">
+                <ImageIcon />
+              </button>
+              <span className={`dl-hint${error ? " dl-hint-error" : ""}`} role={error ? "alert" : undefined}>
+                {uploading ? "Attaching the image" : hint}
+              </span>
+              <button type="button" className="dl-button" onClick={addNote} disabled={!hasNote || Boolean(uploading)} title="Keep this note and write another before sending (Alt+Enter)">
+                Add note
+              </button>
+              <button type="button" className="dl-button dl-primary" onClick={send} disabled={!canSend}>
+                {sendLabel}
+                <SendIcon />
               </button>
             </div>
-          ) : null}
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={draft}
-            placeholder={attached.length ? "What should change here?" : "Message the agent"}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={onKeyDown}
-            aria-label="Message the agent"
-          />
-        </div>
-        <div className="dl-actions">
-          <span className="dl-hint">{hint}</span>
-          <button type="button" className="dl-button" onClick={addNote} disabled={!text} title="Keep this note and write another before sending (Alt+Enter)">
-            Add note
-          </button>
-          <button type="button" className="dl-button dl-primary" onClick={send} disabled={!canSend}>
-            {sendLabel}
-            <SendIcon />
-          </button>
-        </div>
-      </footer>
+          </footer>
+        </>
+      ) : null}
     </aside>
   );
 }

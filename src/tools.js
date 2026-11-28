@@ -14,7 +14,7 @@ export const TOOLS = [
   {
     name: "guide",
     summary: "How to use drawloop. Read it before the first draw.",
-    description: "Returns the guide. Topic 'loop' is the workflow, 'elements' is the element format for draw, 'html' is HTML cards.",
+    description: "Returns the guide. Topic 'loop' is the workflow, 'elements' is the element format for draw, 'diagrams' is how to draw one that reads well, 'html' is HTML cards.",
     positional: ["topic"],
     inputSchema: { type: "object", properties: { topic: { type: "string", enum: GUIDE_TOPICS } } },
     run: async (args) => ({ text: guide(args.topic) }),
@@ -144,13 +144,14 @@ export const TOOLS = [
     name: "poll",
     summary: "Wait for the user's next message and canvas edits.",
     description:
-      "Waits until the user presses Send. Returns their messages, the elements each one points at, and canvas_edits: what they changed on the board by hand. Pass reply to show a message in the chat first. Status 'waiting' means nothing arrived before the timeout: call poll again.",
+      "Waits until the user presses Send. Returns their messages, the elements each one points at, and canvas_edits: what they changed on the board by hand. Pass reply to show a message in the chat first. Status 'waiting' means nothing arrived before the timeout: call poll again. Status 'ended' means the user closed the session: stop polling.",
     positional: [],
     inputSchema: {
       type: "object",
       properties: {
         reply: { type: "string", description: "A short message for the user, shown in the board's chat before waiting." },
         reply_ids: { ...idList, description: "Elements the reply is about. The user can click each one to jump to it." },
+        reply_options: { type: "array", items: { type: "string" }, description: "Up to 6 short answers shown as buttons under the reply, when the reply is a question. The chosen one comes back as the user's next message." },
         timeout_seconds: { type: "number", description: "How long to wait. MCP default 300. The CLI waits with no limit." },
       },
     },
@@ -160,7 +161,7 @@ export const TOOLS = [
       let reply = args.reply;
       for (;;) {
         const chunk = Math.max(0, Math.min(POLL_CHUNK_MS, deadline - Date.now()));
-        const result = await call("/api/poll", { reply, reply_ids: reply ? args.reply_ids : undefined, timeout_ms: chunk }, { timeoutMs: chunk + 20000 });
+        const result = await call("/api/poll", { reply, reply_ids: reply ? args.reply_ids : undefined, reply_options: reply ? args.reply_options : undefined, timeout_ms: chunk }, { timeoutMs: chunk + 20000 });
         reply = undefined;
         if (result.status !== "waiting") return { data: result };
         if (Date.now() >= deadline) {
@@ -181,10 +182,11 @@ export const TOOLS = [
       properties: {
         text: { type: "string" },
         ids: { ...idList, description: "Elements the message is about. The user can click each one to jump to it." },
+        options: { type: "array", items: { type: "string" }, description: "Up to 6 short answers shown as buttons, when the message is a question." },
       },
       required: ["text"],
     },
-    run: async (args) => ({ data: await call("/api/reply", { text: args.text, ids: args.ids }) }),
+    run: async (args) => ({ data: await call("/api/reply", { text: args.text, ids: args.ids, options: args.options }) }),
   },
   {
     name: "checkpoint",

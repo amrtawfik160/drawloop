@@ -143,6 +143,15 @@ export class BoardSync {
       case "pending":
         this.handlers.onPending(message);
         break;
+      case "issues":
+        this.handlers.onIssues(message.issues);
+        break;
+      case "rounds":
+        this.handlers.onRounds(message.rounds);
+        break;
+      case "ended":
+        this.handlers.onEnded(message.ended);
+        break;
       case "focus":
         this.handlers.onAgentChange(this.focus(message.ids));
         break;
@@ -250,6 +259,14 @@ export class BoardSync {
     if (Object.keys(files).length) this.send({ type: "files", files });
     for (const el of elements) this.synced.set(el.id, el.version);
     this.send({ type: "patch", elements });
+  }
+
+  /** Store an image on the server. Returns its id, which a note then carries. */
+  async upload(file) {
+    const response = await fetch("/api/attachments", { method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error ?? "The image could not be attached.");
+    return result.id;
   }
 
   /** Scroll and zoom to these elements, or to the whole drawing. Returns the ids that are on the board. */

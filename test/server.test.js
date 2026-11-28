@@ -138,3 +138,73 @@ test("opening another file switches boards and keeps each one's elements", async
   const back = await post("/api/open", { file: boardFile });
   assert.equal(back.body.elements, 5);
 });
+
+test("an agent question with options comes back with the chosen answer", async () => {
+  const tab = await openTab();
+  await post("/api/reply", { text: "Which database?", options: ["Postgres", "MySQL"], ids: ["db"] });
+  const question = await until(() => tab.seen.find((m) => m.type === "message" && m.message.options)?.message, "the question");
+  assert.deepEqual(question.options, ["Postgres", "MySQL"]);
+  assert.equal(question.targets[0].id, "db");
+  tab.socket.send(JSON.stringify({ type: "send", notes: [{ text: "Postgres", answers: question.id }] }));
+  const { body } = await post("/api/poll", { timeout_ms: 2000 });
+  assert.deepEqual(body.messages, [{ text: "Postgres", answer_to: "Which database?" }]);
+  await until(() => tab.seen.find((m) => m.type === "message" && m.message.id === question.id && m.message.answered === "Postgres"), "the answered question");
+  tab.socket.send(JSON.stringify({ type: "selection", ids: [] }));
+  tab.socket.close();
+});
+
+test("an attached image reaches the agent as a file path", async () => {
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const upload = await fetch(`${base}/api/attachments`, { method: "POST", headers: { origin: base, "content-type": "image/png" }, body: png });
+  const { id } = await upload.json();
+  assert.match(id, /^[a-f0-9]{16}\.png$/);
+  const refused = await fetch(`${base}/api/attachments`, { method: "POST", headers: { origin: base }, body: Buffer.from("not an image") });
+  assert.equal(refused.status, 415);
+  assert.equal((await fetch(`${base}/attachments/${id}`)).status, 200);
+
+  const tab = await openTab();
+  tab.socket.send(JSON.stringify({ type: "send", notes: [{ text: "Like this", images: [id, "../../etc/passwd"] }] }));
+  const { body } = await post("/api/poll", { timeout_ms: 2000 });
+  assert.equal(body.messages[0].images.length, 1);
+  assert.ok(fs.existsSync(body.messages[0].images[0]));
+  tab.socket.close();
+});
+
+test("the user can go back to the board from before the agent's last work", async () => {
+  const tab = await openTab();
+  await post("/api/draw", { elements: [{ id: "extra", type: "rectangle", x: 0, y: 500, label: "Extra" }] });
+  const rounds = await until(() => tab.seen.findLast((m) => m.type === "rounds")?.rounds, "the history");
+  const last = rounds[rounds.length - 1];
+  assert.equal(last.counts.drew, 1);
+  tab.socket.send(JSON.stringify({ type: "restore", id: last.id }));
+  await until(() => tab.seen.find((m) => m.type === "patch" && m.actor === "server" && m.elements.some((el) => el.id === "extra" && el.isDeleted)), "the revert");
+  const pending = await until(() => tab.seen.findLast((m) => m.type === "pending" && m.count > 0), "the revert as an unsent edit");
+  assert.match(pending.summary.join("\n"), /Deleted rectangle "Extra" \(extra\)/);
+  tab.socket.close();
+});
+
+test("the board reports layout issues with the elements involved", async () => {
+  const tab = await openTab();
+  await post("/api/draw", { elements: [{ id: "p", type: "rectangle", x: 2000, y: 0, width: 100, height: 60 }, { id: "q", type: "rectangle", x: 2050, y: 20, width: 100, height: 60 }] });
+  const issues = await until(() => tab.seen.findLast((m) => m.type === "issues" && m.issues.length)?.issues, "the issues");
+  const overlap = issues.find((issue) => issue.text.includes("overlap"));
+  assert.deepEqual(overlap.ids, ["p", "q"]);
+  tab.socket.close();
+});
+
+test("ending the session returns the poll and tells the agent to stop", async () => {
+  const tab = await openTab();
+  await post("/api/poll", { timeout_ms: 0 });
+  const polling = post("/api/poll", { timeout_ms: 5000 });
+  await until(() => tab.seen.find((m) => m.type === "presence" && m.presence === "listening"), "listening presence");
+  tab.socket.send(JSON.stringify({ type: "end" }));
+  const { body } = await polling;
+  assert.equal(body.status, "ended");
+  assert.match(body.next_step, /Stop polling/);
+  assert.equal((await post("/api/poll", { timeout_ms: 5000 })).body.status, "ended");
+  tab.socket.send(JSON.stringify({ type: "send", notes: [{ text: "One more thing" }] }));
+  const again = await post("/api/poll", { timeout_ms: 2000 });
+  assert.equal(again.body.status, "feedback");
+  assert.equal(again.body.session_ended, undefined);
+  tab.socket.close();
+});

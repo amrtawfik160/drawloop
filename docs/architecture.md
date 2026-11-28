@@ -72,6 +72,16 @@ Rules:
 - Presence comes from the queue. A waiting poll means `listening`. Feedback taken and not answered means `working`. Otherwise `away`. The CLI polls in 100 second requests, so `listening` holds for 5 seconds after a request ends to cover the gap.
 - Each user message carries a receipt that the tab shows: `sent`, then `seen` when a poll takes it, then `done` when the agent replies.
 
+## What the user controls
+
+Three more things follow the rule that only a deliberate act by the user reaches the agent.
+
+- Issues. `lintIssues` runs after every change and the result is broadcast to tabs. The agent sees warnings only in the result of its own `draw` and in `look`. An issue reaches it as feedback only when the user picks it in the Issues tab, which adds an ordinary note.
+- History. `beginRound` copies the board before the first agent write of a round. A round ends when the agent takes feedback, or after a minute without agent writes. Restoring goes through `Board.revertTo`, which leaves the baseline alone, so the restore shows up in `canvas_edits`. The board from just before a restore is kept as a round too.
+- Ending. `end` from a tab sets `Conversation.ended`. A waiting poll returns `status: "ended"` and so does every later poll, until the user sends a message.
+
+Images a user attaches are stored under `~/.drawloop/attachments`, named by a hash of their bytes. The upload route requires an `Origin` header, checks the first bytes for PNG, JPEG or WebP and ignores the declared type. A note may name only ids that match that pattern and exist. The agent receives absolute file paths.
+
 ## Work only a tab can do
 
 Rendering a PNG and converting Mermaid both need Excalidraw, which needs a browser. For `look` with `image` and for `mermaid`, the server sends a request with a `requestId` to the most recently opened tab and waits for a `result` message. With no tab open the call fails with a `next_step` telling the agent to have the user open the board. `look` as text needs no tab.

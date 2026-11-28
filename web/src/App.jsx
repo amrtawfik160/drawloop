@@ -1,7 +1,7 @@
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Chat } from "./Chat.jsx";
+import { Chat, Rail } from "./Chat.jsx";
 import { Overlay } from "./Overlay.jsx";
 import { AgentMark, ChatIcon, CloseIcon } from "./icons.jsx";
 import { BoardSync } from "./sync.js";
@@ -73,20 +73,28 @@ export default function App() {
   const [board, setBoard] = useState(null);
   const [messages, setMessages] = useState([]);
   const [presence, setPresence] = useState("away");
+  const [ended, setEnded] = useState(false);
   const [pending, setPending] = useState({ count: 0, summary: [] });
+  const [issues, setIssues] = useState([]);
+  const [rounds, setRounds] = useState([]);
   const [targets, setTargets] = useState([]);
   const [theme, setTheme] = useState(() => stored("drawloop-theme", window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   const [chatOpen, setChatOpen] = useState(() => stored("drawloop-chat", window.innerWidth > 760 ? "open" : "closed") === "open");
   const [chatWidth, setChatWidth] = useState(() => Math.min(MAX_CHAT, Math.max(MIN_CHAT, Number(stored("drawloop-chat-width", "392")) || 392)));
+  const [tab, setTab] = useState("chat");
   const [follow, setFollow] = useState(() => stored("drawloop-follow", "off") === "on");
   const [toast, setToast] = useState(null);
+  const [unread, setUnread] = useState(0);
+  const [queuedNotes, setQueuedNotes] = useState(0);
   const [agentMarks, setAgentMarks] = useState([]);
   const [hoverIds, setHoverIds] = useState(null);
   const [focusSignal, setFocusSignal] = useState(0);
+  const [resizing, setResizing] = useState(false);
   const followRef = useRef(follow);
-  const chatOpenRef = useRef(chatOpen);
+  const seenRef = useRef(true);
   followRef.current = follow;
-  chatOpenRef.current = chatOpen;
+  // A reply counts as seen when the chat tab of the panel is showing and the page is in front.
+  seenRef.current = chatOpen && tab === "chat" && !document.hidden;
 
   const sync = useMemo(
     () =>
@@ -97,7 +105,9 @@ export default function App() {
           setMessages(init.messages);
           setPresence(init.presence);
           setPending(init.pending);
-          document.title = `${init.board.name.replace(/\.excalidraw$/, "")} · drawloop`;
+          setIssues(init.issues ?? []);
+          setRounds(init.rounds ?? []);
+          setEnded(Boolean(init.ended));
         },
         onMessage: (message) => {
           setMessages((list) => {
@@ -107,10 +117,16 @@ export default function App() {
             next[index] = message;
             return next;
           });
-          if (message.role === "agent" && !chatOpenRef.current) setToast({ id: message.id, text: message.text });
+          if (message.role === "agent" && !seenRef.current) {
+            setUnread((n) => n + 1);
+            setToast({ id: message.id, text: message.text });
+          }
         },
         onPresence: setPresence,
         onPending: (next) => setPending({ count: next.count, summary: next.summary }),
+        onIssues: setIssues,
+        onRounds: setRounds,
+        onEnded: setEnded,
         onAgentChange: (ids) => setAgentMarks((marks) => [...marks.slice(-4), { key: `${Date.now()}-${marks.length}`, at: Date.now(), ids }]),
         shouldFollow: () => followRef.current,
       }),
@@ -135,6 +151,21 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // The browser tab says when a reply is waiting, for when the board is in the background.
+  useEffect(() => {
+    const name = board?.name?.replace(/\.excalidraw$/, "") ?? "drawloop";
+    document.title = `${unread ? `(${unread}) ` : ""}${name} · drawloop`;
+  }, [board, unread]);
+
+  useEffect(() => {
+    const clear = () => {
+      if (!document.hidden && chatOpen && tab === "chat") setUnread(0);
+    };
+    clear();
+    document.addEventListener("visibilitychange", clear);
+    return () => document.removeEventListener("visibilitychange", clear);
+  }, [chatOpen, tab]);
+
   const onChange = useCallback(
     (elements, appState) => {
       if (appState.theme !== theme) {
@@ -150,14 +181,30 @@ export default function App() {
     [api, sync, theme],
   );
 
-  const openChat = useCallback((open) => {
+  const openChat = useCallback((open, nextTab) => {
     setChatOpen(open);
     store("drawloop-chat", open ? "open" : "closed");
+    if (nextTab) setTab(nextTab);
     setToast(null);
   }, []);
 
+  // Ctrl+I or Cmd+I collapses and opens the panel from anywhere, the text field included.
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key.toLowerCase() !== "i" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setChatOpen((open) => {
+        store("drawloop-chat", open ? "closed" : "open");
+        return !open;
+      });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   const startNote = useCallback(() => {
-    openChat(true);
+    openChat(true, "chat");
     setFocusSignal((n) => n + 1);
   }, [openChat]);
 
@@ -184,6 +231,7 @@ export default function App() {
     const startX = event.clientX;
     const startWidth = chatWidth;
     let width = startWidth;
+    setResizing(true);
     const move = (e) => {
       width = Math.min(MAX_CHAT, Math.max(MIN_CHAT, startWidth + startX - e.clientX));
       setChatWidth(width);
@@ -191,26 +239,31 @@ export default function App() {
     const stop = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
+      setResizing(false);
       store("drawloop-chat-width", String(width));
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
   };
 
+  const state = !connected ? "offline" : ended ? "ended" : presence;
+  const unsent = queuedNotes + pending.count;
+
+  // On a phone the collapsed panel is this button in Excalidraw's top bar. Wider screens get the rail.
   const renderTopRightUI = useCallback(
     () =>
       chatOpen ? null : (
         <button type="button" className="dl-toggle" onClick={() => openChat(true)} aria-label="Open the chat with the agent">
           <ChatIcon />
           <span>Chat</span>
-          {toast ? <i className="dl-unread" aria-label="New reply" /> : null}
+          {unread ? <i className="dl-unread" aria-label="New reply" /> : null}
         </button>
       ),
-    [chatOpen, openChat, toast],
+    [chatOpen, openChat, unread],
   );
 
   return (
-    <div className={`dl-app${chatOpen ? " dl-chat-open" : ""}`} data-theme={theme} style={{ "--dl-chat-width": `${chatWidth}px` }}>
+    <div className={`dl-app${chatOpen ? " dl-chat-open" : " dl-chat-collapsed"}${resizing ? " dl-resizing" : ""}`} data-theme={theme} style={{ "--dl-chat-width": `${chatWidth}px` }}>
       <main className="dl-canvas">
         <Excalidraw
           excalidrawAPI={setApi}
@@ -225,7 +278,7 @@ export default function App() {
         {toast && !chatOpen ? (
           <div className="dl-toast" role="status">
             <AgentMark />
-            <button type="button" className="dl-toast-text" onClick={() => openChat(true)}>
+            <button type="button" className="dl-toast-text" onClick={() => openChat(true, "chat")}>
               {toast.text.replace(/[*`]/g, "").slice(0, 140)}
             </button>
             <button type="button" className="dl-icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
@@ -234,26 +287,37 @@ export default function App() {
           </div>
         ) : null}
       </main>
-      {chatOpen ? (
-        <>
-          <div className="dl-resizer" onPointerDown={startResize} role="separator" aria-orientation="vertical" aria-label="Resize the chat" />
+      {chatOpen ? <div className="dl-resizer" onPointerDown={startResize} role="separator" aria-orientation="vertical" aria-label="Resize the panel" /> : null}
+      <div className="dl-side">
+        {/* The chat stays mounted while collapsed so a draft and its attachments are never lost. */}
+        <div className="dl-side-open" hidden={!chatOpen}>
           <Chat
             board={board}
             connected={connected}
             messages={messages}
             presence={presence}
+            ended={ended}
             pending={pending}
+            issues={issues}
+            rounds={rounds}
             targets={targets}
             follow={follow}
             focusSignal={focusSignal}
+            tab={tab}
+            onTab={setTab}
             onToggleFollow={toggleFollow}
-            onClose={() => openChat(false)}
+            onCollapse={() => openChat(false)}
             onSend={(notes) => sync.send({ type: "send", notes })}
+            onEnd={() => sync.send({ type: "end" })}
+            onRestore={(id) => sync.send({ type: "restore", id })}
+            onUpload={(file) => sync.upload(file)}
             onShow={show}
             onHover={setHoverIds}
+            onUnsent={setQueuedNotes}
           />
-        </>
-      ) : null}
+        </div>
+        {chatOpen ? null : <Rail state={state} unread={unread} unsent={unsent} issues={issues.length} onExpand={(nextTab) => openChat(true, nextTab)} />}
+      </div>
     </div>
   );
 }

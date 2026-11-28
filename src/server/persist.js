@@ -7,6 +7,10 @@ export function homeDir() {
   return process.env.DRAWLOOP_HOME || path.join(os.homedir(), ".drawloop");
 }
 
+export function attachmentsDir() {
+  return path.join(homeDir(), "attachments");
+}
+
 export function defaultBoardFile() {
   return path.join(homeDir(), "default.excalidraw");
 }
@@ -54,11 +58,12 @@ export function loadBoard(boardFile) {
     messages: sidecar.messages ?? [],
     baseline: sidecar.baseline ?? null,
     checkpoints: sidecar.checkpoints ?? {},
+    rounds: sidecar.rounds ?? [],
   };
 }
 
 /** The scene goes to the `.excalidraw` file. Chat, baseline and checkpoints stay out of the repo. */
-export function saveBoard(boardFile, { elements, files, appState, messages, baseline, checkpoints }) {
+export function saveBoard(boardFile, { elements, files, appState, messages, baseline, checkpoints, rounds = [] }) {
   const used = new Set(elements.filter((el) => el.type === "image" && el.fileId).map((el) => el.fileId));
   writeJson(boardFile, {
     type: "excalidraw",
@@ -68,5 +73,5 @@ export function saveBoard(boardFile, { elements, files, appState, messages, base
     appState: { gridSize: null, viewBackgroundColor: "#ffffff", ...appState },
     files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))),
   });
-  writeJson(sidecarFile(boardFile), { board: boardFile, messages, baseline, checkpoints });
+  writeJson(sidecarFile(boardFile), { board: boardFile, messages, baseline, checkpoints, rounds });
 }

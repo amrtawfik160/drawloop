@@ -496,6 +496,30 @@ export class Board {
     return { accepted, rejected };
   }
 
+  /**
+   * Put a saved scene back because the user asked for it. Unlike replaceWith this leaves the
+   * baseline alone, so the agent is told what the user undid.
+   */
+  revertTo(elements) {
+    const keep = new Set(elements.map((el) => el.id));
+    const changed = [];
+    const now = Date.now();
+    for (const element of this.list()) {
+      if (keep.has(element.id)) continue;
+      element.isDeleted = true;
+      changed.push(touch(element, now));
+    }
+    for (const saved of elements) {
+      const current = this.elements.get(saved.id);
+      if (current && !current.isDeleted && same({ ...current, version: 0, versionNonce: 0, updated: 0, index: 0 }, { ...saved, version: 0, versionNonce: 0, updated: 0, index: 0 })) continue;
+      const restored = { ...clone(saved), isDeleted: false, index: current?.index ?? saved.index ?? null, version: Math.max(current?.version ?? 0, saved.version ?? 0) };
+      this.elements.set(saved.id, touch(restored, now));
+      changed.push(restored);
+    }
+    this.repairIndices();
+    return { changed };
+  }
+
   /** The agent now knows the current scene. */
   markSeen() {
     this.baseline = new Map(this.list().map((el) => [el.id, clone(el)]));

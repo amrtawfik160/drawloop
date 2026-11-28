@@ -45,10 +45,19 @@ function segmentHitsBox(p, q, b, inset = 6) {
   return true;
 }
 
-/** Problems an agent cannot see without a screenshot: clipped labels, overlapping shapes, arrows through shapes. */
+/** The layout problems as sentences, for the agent. */
 export function lintBoard(elements) {
+  return lintIssues(elements).map((issue) => issue.text);
+}
+
+/**
+ * Problems an agent cannot see without a screenshot: clipped labels, overlapping shapes, arrows
+ * through shapes. Each one names the elements involved, so the board can show them to the user.
+ */
+export function lintIssues(elements) {
   const map = new Map(elements.map((el) => [el.id, el]));
-  const warnings = [];
+  const issues = [];
+  const warnings = { push: (text, ...ids) => issues.push({ text, ids }) };
   const solids = elements.filter((el) => SHAPE_TYPES.has(el.type) || el.type === "iframe" || el.type === "image");
 
   for (const shape of solids) {
@@ -60,6 +69,7 @@ export function lintBoard(elements) {
     if (need.height > shape.height * factor - 6) {
       warnings.push(
         `Label of ${nameOf(shape, map)} does not fit in ${round(shape.width)}x${round(shape.height)}: make it at least ${Math.ceil((need.width + 30) / factor)}x${Math.ceil((need.height + 14) / factor)}`,
+        shape.id,
       );
     }
   }
@@ -70,7 +80,7 @@ export function lintBoard(elements) {
       if (inside(a, b) || inside(b, a)) continue;
       const shared = overlapArea(a, b);
       if (shared > 0.1 * Math.min(a.width * a.height, b.width * b.height)) {
-        warnings.push(`${nameOf(a, map)} and ${nameOf(b, map)} overlap`);
+        warnings.push(`${nameOf(a, map)} and ${nameOf(b, map)} overlap`, a.id, b.id);
       }
     }
   }
@@ -78,7 +88,7 @@ export function lintBoard(elements) {
   for (let i = 0; i < frames.length; i += 1) {
     for (let j = i + 1; j < frames.length; j += 1) {
       if (inside(frames[i], frames[j]) || inside(frames[j], frames[i])) continue;
-      if (overlapArea(frames[i], frames[j]) > 0) warnings.push(`${nameOf(frames[i], map)} and ${nameOf(frames[j], map)} overlap. Move one, or pass both with layout to draw`);
+      if (overlapArea(frames[i], frames[j]) > 0) warnings.push(`${nameOf(frames[i], map)} and ${nameOf(frames[j], map)} overlap. Move one, or pass both with layout to draw`, frames[i].id, frames[j].id);
     }
   }
   for (const line of elements.filter((el) => LINEAR_TYPES.has(el.type))) {
@@ -87,7 +97,7 @@ export function lintBoard(elements) {
     const crossed = solids.find(
       (shape) => !ends.has(shape.id) && points.some((p, i) => i > 0 && segmentHitsBox(points[i - 1], p, shape)),
     );
-    if (crossed) warnings.push(`${nameOf(line, map)} passes through ${nameOf(crossed, map)}`);
+    if (crossed) warnings.push(`${nameOf(line, map)} passes through ${nameOf(crossed, map)}`, line.id, crossed.id);
     const label = (line.boundElements ?? []).map((b) => map.get(b.id)).find((el) => el?.type === "text");
     if (label && points.length >= 2) {
       const first = points[0];
@@ -96,11 +106,11 @@ export function lintBoard(elements) {
       const horizontal = Math.abs(last.x - first.x) >= Math.abs(last.y - first.y);
       const needed = (horizontal ? label.width : label.height) + 50;
       if (length < needed) {
-        warnings.push(`Label of ${nameOf(line, map)} hides the arrow: it is ${round(length)} long and needs ${round(needed)}. Move the shapes apart or shorten the label`);
+        warnings.push(`Label of ${nameOf(line, map)} hides the arrow: it is ${round(length)} long and needs ${round(needed)}. Move the shapes apart or shorten the label`, line.id);
       }
     }
   }
-  return warnings.slice(0, 30);
+  return issues.slice(0, 30);
 }
 
 function describeElement(element, map) {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -6,9 +7,9 @@ import express from "express";
 import { WebSocketServer } from "ws";
 import { Board } from "./board.js";
 import { Conversation } from "./conversation.js";
-import { describeBoard, lintBoard } from "./describe.js";
+import { describeBoard, lintBoard, lintIssues } from "./describe.js";
 import { diffScenes, kindOf, labelOf, nameOf } from "./diff.js";
-import { loadBoard, resolveBoardFile, saveBoard } from "./persist.js";
+import { attachmentsDir, loadBoard, resolveBoardFile, saveBoard } from "./persist.js";
 import { randomId } from "./skeleton.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -18,6 +19,19 @@ export const DEFAULT_PORT = 4747;
 
 const POLL_NEXT_STEP =
   "Apply this feedback with draw and erase. Then call poll again with reply set to one or two sentences for the user. The reply shows in the board's chat and poll keeps waiting for the next message.";
+
+const ENDED_NEXT_STEP =
+  "The user ended this board session. Stop polling. Tell them about any remaining work in your own conversation. Call poll again only when they ask you to return to the board.";
+const ATTACHMENT_ID = /^[a-f0-9]{16}\.(png|jpg|webp)$/;
+const KEEP_ROUNDS = 10;
+
+/** The image type by its first bytes. The Content-Type header is not trusted. */
+function imageType(bytes) {
+  if (bytes.length > 8 && bytes.readUInt32BE(0) === 0x89504e47) return "png";
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpg";
+  if (bytes.length > 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "webp";
+  return null;
+}
 
 class HttpError extends Error {
   constructor(status, message, nextStep) {
@@ -38,9 +52,10 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
   const hosts = allowedHosts();
   const tabs = new Set();
   const requests = new Map();
-  const state = { file: null, board: null, conversation: null, checkpoints: {}, appState: {}, selection: [] };
+  const state = { file: null, board: null, conversation: null, checkpoints: {}, appState: {}, selection: [], rounds: [], roundOpen: false };
   let saveTimer = null;
   let pendingTimer = null;
+  let roundTimer = null;
 
   const publicUrl = () => process.env.DRAWLOOP_URL || `http://${host}:${server.address().port}/`;
 
@@ -57,6 +72,7 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
       messages: state.conversation.messages,
       baseline: [...state.board.baseline.values()],
       checkpoints: state.checkpoints,
+      rounds: state.rounds,
     });
   }
 
@@ -77,7 +93,26 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
 
   function pendingSoon() {
     clearTimeout(pendingTimer);
-    pendingTimer = setTimeout(() => broadcast({ type: "pending", ...pending() }), 250);
+    pendingTimer = setTimeout(() => {
+      broadcast({ type: "pending", ...pending() });
+      broadcast({ type: "issues", issues: lintIssues(state.board.list()) });
+    }, 250);
+  }
+
+  const roundsMeta = () => state.rounds.map((round) => ({ id: round.id, at: round.at, elements: round.elements.length, counts: round.counts ?? {} }));
+
+  /**
+   * Keep a copy of the board from before a burst of agent work, so the user can go back to it.
+   * One burst is everything the agent does until it takes feedback again or goes quiet for a minute.
+   */
+  function beginRound() {
+    clearTimeout(roundTimer);
+    roundTimer = setTimeout(() => (state.roundOpen = false), 60000);
+    roundTimer.unref?.();
+    if (state.roundOpen) return;
+    state.roundOpen = true;
+    state.rounds.push({ id: randomId(), at: new Date().toISOString(), elements: structuredClone(state.board.list()), counts: {} });
+    if (state.rounds.length > KEEP_ROUNDS) state.rounds.splice(0, state.rounds.length - KEEP_ROUNDS);
   }
 
   function openBoard(nextFile) {
@@ -93,6 +128,8 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     state.checkpoints = loaded.checkpoints;
     state.appState = loaded.appState;
     state.selection = [];
+    state.rounds = loaded.rounds;
+    state.roundOpen = false;
     state.conversation = new Conversation({
       messages: loaded.messages,
       onChange: (event) => {
@@ -123,6 +160,9 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
       messages: state.conversation.messages,
       presence: state.conversation.presence,
       pending: pending(),
+      issues: lintIssues(state.board.list()),
+      rounds: roundsMeta(),
+      ended: state.conversation.ended,
     };
   }
 
@@ -159,6 +199,11 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     broadcast({ type: "patch", actor: "agent", elements: changed });
     const ids = changed.filter((el) => !el.isDeleted && !el.containerId).map((el) => el.id);
     if (Object.values(counts).some(Boolean)) state.conversation.activity(counts, ids);
+    const round = state.roundOpen ? state.rounds[state.rounds.length - 1] : null;
+    if (round) {
+      for (const [key, value] of Object.entries(counts)) if (value) round.counts[key] = (round.counts[key] ?? 0) + value;
+      broadcast({ type: "rounds", rounds: roundsMeta() });
+    }
     saveSoon();
     pendingSoon();
   }
@@ -180,6 +225,23 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
       state.selection = Array.isArray(message.ids) ? message.ids.slice(0, 200) : [];
     } else if (message.type === "send") {
       userSend(message.notes);
+    } else if (message.type === "end") {
+      state.conversation.end();
+      broadcast({ type: "ended", ended: true });
+    } else if (message.type === "restore") {
+      const round = state.rounds.find((r) => r.id === message.id);
+      if (!round) return;
+      // Keep the board as it is now too, so a restore can itself be taken back.
+      const current = structuredClone(state.board.list());
+      const { changed } = state.board.revertTo(round.elements);
+      if (!changed.length) return;
+      state.rounds.push({ id: randomId(), at: new Date().toISOString(), elements: current, counts: { restored: 1 } });
+      if (state.rounds.length > KEEP_ROUNDS) state.rounds.splice(0, state.rounds.length - KEEP_ROUNDS);
+      broadcast({ type: "rounds", rounds: roundsMeta() });
+      // Sent to every tab, the asking one included: the server made these copies.
+      broadcast({ type: "patch", actor: "server", elements: changed });
+      saveSoon();
+      pendingSoon();
     } else if (message.type === "result") {
       const request = requests.get(message.requestId);
       if (!request) return;
@@ -189,6 +251,10 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
       else request.resolve(message);
     }
   }
+
+  /** Quick answers the agent offers under a question. */
+  const optionsOf = (options) =>
+    (Array.isArray(options) ? options : []).map((o) => String(o).trim().slice(0, 80)).filter(Boolean).slice(0, 6);
 
   /** The elements a chat message points at, as the chat shows them. */
   function targetsOf(ids) {
@@ -205,13 +271,22 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
       .map((note) => ({
         text: String(note?.text ?? "").trim().slice(0, 8000),
         targets: targetsOf(note?.targets),
+        images: (Array.isArray(note?.images) ? note.images : []).filter(attachmentPath).slice(0, 6),
+        answers: typeof note?.answers === "string" ? note.answers : undefined,
       }))
-      .filter((note) => note.text || note.targets.length);
+      .filter((note) => note.text || note.targets.length || note.images.length);
     const edits = pending();
     if (!notes.length && !edits.count) return;
     if (!notes.length) notes.push({ text: "", targets: [] });
     notes[notes.length - 1].edits = edits.count;
     state.conversation.userSend(notes);
+    broadcast({ type: "ended", ended: false });
+  }
+
+  function attachmentPath(id) {
+    if (typeof id !== "string" || !ATTACHMENT_ID.test(id)) return null;
+    const file = path.join(attachmentsDir(), id);
+    return fs.existsSync(file) ? file : null;
   }
 
   function takeFeedback() {
@@ -224,10 +299,18 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
           ? `${nameOf(element, map)} at (${Math.round(element.x)}, ${Math.round(element.y)})`
           : `${target.kind}${target.label ? ` "${target.label}"` : ""} (${target.id}), deleted since`;
       });
-      return about.length ? { text: message.text, about } : { text: message.text };
+      const question = message.answers ? state.conversation.messages.find((m) => m.id === message.answers) : null;
+      const images = (message.images ?? []).map(attachmentPath).filter(Boolean);
+      return {
+        text: message.text,
+        ...(question ? { answer_to: question.text } : {}),
+        ...(about.length ? { about } : {}),
+        ...(images.length ? { images } : {}),
+      };
     });
     const diff = diffScenes(board.baseline, board.elements);
     board.markSeen();
+    state.roundOpen = false;
     pendingSoon();
     saveSoon();
     const selected = state.selection.map((id) => board.get(id)).filter(Boolean).map((el) => nameOf(el, map));
@@ -236,6 +319,7 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
       messages,
       canvas_edits: diff.summary,
       ...(selected.length ? { selected } : {}),
+      ...(messages.some((m) => m.images) ? { images_note: "images are files on this machine. Read them to see what the user attached." } : {}),
       next_step: POLL_NEXT_STEP,
     };
   }
@@ -282,6 +366,7 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
 
   app.post("/api/draw", route(async (body) => {
     if (!Array.isArray(body.elements) || !body.elements.length) throw new HttpError(400, "elements must be a non-empty array");
+    beginRound();
     const cleared = body.clear ? state.board.erase("all") : { erased: [], changed: [] };
     const origin = Number.isFinite(body.x) && Number.isFinite(body.y) ? { x: body.x, y: body.y } : null;
     const { created, updated, errors, changed, grown } = body.layout
@@ -301,6 +386,7 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
   app.post("/api/erase", route((body) => {
     const ids = body.all ? "all" : body.ids;
     if (ids !== "all" && !Array.isArray(ids)) throw new HttpError(400, "pass ids (array) or all: true");
+    beginRound();
     const { erased, changed } = state.board.erase(ids);
     agentWrote(changed, { erased: erased.length });
     return { erased };
@@ -328,6 +414,7 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     if (typeof body.source !== "string" || !body.source.trim()) throw new HttpError(400, "source must be Mermaid text");
     const converted = await askTab("mermaid", { source: body.source, x: body.x ?? null, y: body.y ?? null }, 40000);
     Object.assign(state.board.files, converted.files ?? {});
+    beginRound();
     const { changed } = state.board.ingest(converted.elements ?? []);
     if (converted.files && Object.keys(converted.files).length) broadcast({ type: "files", files: converted.files });
     const top = changed.filter((el) => !el.containerId);
@@ -343,14 +430,14 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
 
   app.post("/api/reply", route((body) => {
     if (!String(body.text ?? "").trim()) throw new HttpError(400, "text is required");
-    state.conversation.agentReply(body.text, targetsOf(body.ids));
+    state.conversation.agentReply(body.text, targetsOf(body.ids), optionsOf(body.options));
     return { status: "sent", tabs: tabs.size };
   }));
 
   app.post("/api/poll", (req, res) => {
     const body = req.body ?? {};
     const conversation = state.conversation;
-    if (String(body.reply ?? "").trim()) conversation.agentReply(body.reply, targetsOf(body.reply_ids));
+    if (String(body.reply ?? "").trim()) conversation.agentReply(body.reply, targetsOf(body.reply_ids), optionsOf(body.reply_options));
     const timeoutMs = Math.min(Math.max(Number(body.timeout_ms) || 0, 0), 600000);
     let closed = false;
     let cancel = () => {};
@@ -365,7 +452,11 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
       .then((ready) => {
         if (closed || res.writableEnded) return;
         // Taking is destructive, so it happens only when this response can still be written.
-        if (ready && conversation === state.conversation && conversation.hasFeedback()) res.json(takeFeedback());
+        const current = conversation === state.conversation;
+        if (ready && current && conversation.hasFeedback()) {
+          const feedback = takeFeedback();
+          res.json(conversation.ended ? { ...feedback, session_ended: true, next_step: `Apply this last feedback. ${ENDED_NEXT_STEP}` } : feedback);
+        } else if (current && conversation.ended) res.json({ status: "ended", next_step: ENDED_NEXT_STEP });
         else res.json({ status: "waiting", tabs: tabs.size, url: publicUrl() });
       })
       .catch((error) => res.status(500).json({ error: error.message }));
@@ -385,6 +476,7 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     if (action === "restore") {
       const saved = state.checkpoints[name];
       if (!saved) throw new HttpError(404, `no checkpoint named "${name}"`, `Saved checkpoints: ${names().join(", ") || "none"}`);
+      beginRound();
       const { changed } = state.board.replaceWith(saved);
       agentWrote(changed, { restored: 1 });
       return { restored: name, elements: saved.length };
@@ -406,6 +498,25 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     });
     return { saved: target };
   }));
+
+  // Images the user pastes into a note. The agent receives each one as a file path.
+  app.post("/api/attachments", express.raw({ type: () => true, limit: "10mb" }), (req, res) => {
+    if (!req.headers.origin) return res.status(403).json({ error: "only the board page may attach images" });
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const type = imageType(bytes);
+    if (!type) return res.status(415).json({ error: "attach a PNG, JPEG or WebP image" });
+    const id = `${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}.${type}`;
+    fs.mkdirSync(attachmentsDir(), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(attachmentsDir(), id), bytes, { mode: 0o600 });
+    res.json({ id });
+  });
+
+  app.get("/attachments/:id", (req, res) => {
+    const file = attachmentPath(req.params.id);
+    if (!file) return res.status(404).end();
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    res.sendFile(file, { dotfiles: "allow" });
+  });
 
   app.post("/shutdown", (_req, res) => {
     res.json({ status: "stopping" });

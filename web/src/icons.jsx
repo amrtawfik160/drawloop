@@ -77,3 +77,49 @@ const SHAPES = {
 export function ShapeGlyph({ type }) {
   return <Svg size={14}>{SHAPES[type] ?? SHAPES.rectangle}</Svg>;
 }
+
+export const CollapseIcon = () => (
+  <Svg>
+    <rect x="2.5" y="4" width="15" height="12" rx="2.5" />
+    <path d="M12.5 4v12M6.5 8l2 2-2 2" />
+  </Svg>
+);
+
+export const ExpandIcon = () => (
+  <Svg>
+    <rect x="2.5" y="4" width="15" height="12" rx="2.5" />
+    <path d="M12.5 4v12M8.5 8l-2 2 2 2" />
+  </Svg>
+);
+
+export const MoreIcon = () => (
+  <Svg>
+    <path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth="2.4" />
+  </Svg>
+);
+
+export const ImageIcon = () => (
+  <Svg>
+    <rect x="3" y="4" width="14" height="12" rx="2.5" />
+    <path d="m5.5 13.5 3-3 2.5 2.5 2-2 2 2" />
+    <circle cx="7.5" cy="8" r="1" />
+  </Svg>
+);
+
+export const WarningIcon = () => (
+  <Svg>
+    <path d="M10 3.5 17.5 16h-15ZM10 8.5v3.5M10 14h.01" />
+  </Svg>
+);
+
+export const HistoryIcon = () => (
+  <Svg>
+    <path d="M3.5 10a6.5 6.5 0 1 0 2-4.7L3.5 7.2M3.5 4v3.2h3.2M10 6.5V10l2.5 1.5" />
+  </Svg>
+);
+
+export const CheckIcon = () => (
+  <Svg size={14}>
+    <path d="m4.5 10.5 3.5 3.5 7.5-8" />
+  </Svg>
+);

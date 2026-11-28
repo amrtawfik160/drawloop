@@ -32,6 +32,16 @@ This is what the agent gets from one Send:
 }
 ```
 
+## The panel
+
+The panel on the right has three tabs and collapses to a narrow strip with Ctrl+I (Cmd+I on a Mac). The strip still shows new replies, unsent notes and issue counts.
+
+- **Chat.** Notes attach to the shapes you have selected. Queue several, then send them together. Paste or drop an image and the agent receives it as a file. When the agent asks a question it can offer answers as buttons.
+- **Issues.** The board checks every change for labels that do not fit, overlapping shapes and arrows that cross a shape. Pick the ones you care about and they become a note. Nothing here reaches the agent until you send it.
+- **History.** The board keeps the version from before each round of agent work. Restore one and the agent is told what you undid.
+
+"End the session" in the panel menu makes the agent's `poll` return with an instruction to stop waiting.
+
 ## Install
 
 drawloop needs Node 20 or newer.
@@ -91,8 +101,8 @@ The MCP tools and the CLI commands have the same names and arguments.
 | `look` | Returns the board as text, and as a PNG with `image` (`--out board.png` in the CLI) |
 | `mermaid` | Converts Mermaid text into editable shapes |
 | `focus` | Scrolls your view to elements |
-| `poll` | Waits for your next Send and returns your notes and edits |
-| `reply` | Posts a message from the agent in the chat |
+| `poll` | Waits for your next Send and returns your notes, images and edits |
+| `reply` | Posts a message from the agent in the chat. `options` adds answer buttons |
 | `checkpoint` | Saves, restores or lists named copies of the board |
 | `save` | Writes the board to a `.excalidraw` file |
 

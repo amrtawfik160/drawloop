@@ -14,6 +14,7 @@ export class Conversation {
     this.waiters = new Set();
     this.lastListenedAt = 0;
     this.working = false;
+    this.ended = false;
     this.onChange = onChange;
   }
 
@@ -38,8 +39,20 @@ export class Conversation {
   /** Queue what the user sent and wake a waiting poll. */
   userSend(notes) {
     const entries = [];
+    this.ended = false;
     for (const note of notes) {
-      const entry = this.push({ role: "user", text: String(note.text ?? "").trim(), targets: note.targets ?? [], status: "sent" });
+      const entry = this.push({
+        role: "user",
+        text: String(note.text ?? "").trim(),
+        targets: note.targets ?? [],
+        ...(note.images?.length ? { images: note.images } : {}),
+        ...(note.edits ? { edits: note.edits } : {}),
+        ...(note.answers ? { answers: note.answers } : {}),
+        status: "sent",
+      });
+      // An answer to a question the agent asked closes that question.
+      const question = note.answers ? this.messages.find((m) => m.id === note.answers && m.options) : null;
+      if (question) this.update(question, { answered: entry.text });
       this.outbox.push(entry.id);
       entries.push(entry);
     }
@@ -65,7 +78,7 @@ export class Conversation {
 
   /** Wait until the user sends something. Resolves true on feedback, false on timeout or cancel. */
   wait(timeoutMs, onCancel) {
-    if (this.hasFeedback()) return Promise.resolve(true);
+    if (this.hasFeedback() || this.ended) return Promise.resolve(true);
     return new Promise((resolve) => {
       const waiter = { wake: () => finish(true), cancel: () => finish(false) };
       const finish = (value) => {
@@ -87,8 +100,18 @@ export class Conversation {
     for (const waiter of [...this.waiters]) waiter.cancel();
   }
 
-  agentReply(text, targets = []) {
-    const entry = this.push({ role: "agent", text: String(text), targets });
+  /** The user is done with the board for now. A waiting poll returns, and the agent stops polling. */
+  end() {
+    if (this.ended) return;
+    this.ended = true;
+    this.working = false;
+    this.push({ role: "system", text: "You ended the session. Send a message to start again." });
+    for (const waiter of [...this.waiters]) waiter.wake();
+    this.onChange({ presence: true });
+  }
+
+  agentReply(text, targets = [], options = []) {
+    const entry = this.push({ role: "agent", text: String(text), targets, ...(options.length ? { options } : {}) });
     for (const message of this.messages) {
       if (message.role === "user" && message.status === "seen") this.update(message, { status: "done" });
     }

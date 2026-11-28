@@ -21,9 +21,12 @@ Rules of the board:
 - Change an element by passing its id to draw with only the fields that change. Ids stay stable, so the user's selection and arrows survive.
 - look gives you the board as text with every id. Pass image: true for a PNG when layout matters and a tab is open.
 - poll returning status "waiting" means no message yet. Call poll again.
+- poll returning status "ended" means the user closed the session. Stop polling and continue in your own conversation.
+- To ask the user a question, set reply to the question and reply_options to up to 6 short answers. They show as buttons. The answer arrives in the next poll with answer_to set to your question.
+- A message can carry images: paths to files the user attached. Read them before acting.
 - checkpoint save before a large rework, so restore can undo it.
 
-More: guide with topic "elements" for the element format, topic "html" for HTML cards.`;
+More: guide with topic "elements" for the element format, "diagrams" for what makes a diagram read well, "html" for HTML cards.`;
 
 const ELEMENTS = `# drawloop: elements
 
@@ -102,7 +105,32 @@ An html element is a live web page on the canvas: a sandboxed iframe that the us
 
 Reach for a card when the content is a table, a chart, a form, a styled mockup or anything else shapes draw badly. Use shapes for the diagram itself, so the user can edit it by hand.`;
 
-const TOPICS = { loop: LOOP, elements: ELEMENTS, html: HTML };
+const DIAGRAMS = `# drawloop: diagrams that read well
+
+Before you draw
+- Write the one question the diagram answers. Make it the title text.
+- Draw one idea per diagram. A system too large for one picture gets an overview first, then one frame per part.
+- Assume the reader has never seen the system. Label every shape with words a newcomer knows.
+
+Structure
+- Flow in one direction and let layout place the shapes.
+- Put what belongs together in a frame and name the frame: a region, a service boundary, a team.
+- Give each shape type one meaning and keep it: rectangle for a service, ellipse for a data store, diamond for a decision.
+- Give each color one meaning and keep it. Three or four colors carry more than eight.
+- Keep a label to four words. Put the detail on a second line: "API\\nport 8080".
+- Label an arrow with what travels on it: "HTTPS", "order events", "reads".
+- Leave prose out of shapes. A paragraph goes in your reply, a table or chart goes in an HTML card.
+
+When you are unsure
+- Draw the uncertain part with a dashed stroke and end its label with a question mark.
+- Ask the user with reply and reply_options. Draw the answer when it arrives.
+
+Before you hand over
+- Fix every layout_warning from draw.
+- With a tab open, look with image and check the picture yourself.
+- Say in your reply what you drew and what you left out.`;
+
+const TOPICS = { loop: LOOP, elements: ELEMENTS, diagrams: DIAGRAMS, html: HTML };
 
 export function guide(topic = "loop") {
   const text = TOPICS[topic];
