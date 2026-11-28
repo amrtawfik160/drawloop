@@ -1,5 +1,8 @@
 import { generateNKeysBetween } from "fractional-indexing";
+import { DEFAULT_ICON_SIZE, findIcon, instantiateIcon } from "./library.js";
 import {
+  baseElement,
+  randomId,
   LINEAR_TYPES,
   PASSTHROUGH_KEYS,
   SHAPE_TYPES,
@@ -197,13 +200,14 @@ export class Board {
     // A deleted element keeps its id. Reusing it needs a higher version to win in the browser.
     const ghost = skeleton.id ? this.elements.get(skeleton.id) : null;
     if (ghost) this.elements.delete(ghost.id);
+    if (type === "icon") return this.createIcon(tx, skeleton, ghost);
     let element;
     if (SHAPE_TYPES.has(type)) element = shapeElement(type, skeleton);
     else if (type === "text") element = textElement(skeleton);
     else if (type === "frame") element = frameElement(skeleton);
     else if (type === "iframe") element = htmlElement(skeleton);
     else if (LINEAR_TYPES.has(type)) element = this.buildLinear(tx, type, skeleton);
-    else throw new Error(`unknown type "${skeleton.type}". Use rectangle, ellipse, diamond, text, arrow, line, frame or html`);
+    else throw new Error(`unknown type "${skeleton.type}". Use rectangle, ellipse, diamond, text, arrow, line, frame, html or icon`);
     if (ghost) element.version = ghost.version + 1;
     tx.add(element);
     if (skeleton.label != null && skeleton.label !== "" && (SHAPE_TYPES.has(type) || type === "arrow")) {
@@ -212,6 +216,79 @@ export class Board {
       if (growToFit(element, label)) this.grown.add(element.id);
     }
     return element;
+  }
+
+  /**
+   * An icon is a library drawing made of many elements. One invisible rectangle, the anchor,
+   * carries the agent's id and is what arrows attach to. The drawing's elements are its parts:
+   * grouped with the anchor so the user moves them as one, and marked so they are never
+   * reported on their own.
+   */
+  createIcon(tx, skeleton, ghost) {
+    const { ref, item } = findIcon(skeleton.icon ?? "");
+    const anchor = {
+      ...baseElement("rectangle", { id: skeleton.id }),
+      strokeColor: "transparent",
+      roughness: 0,
+      roundness: null,
+      groupIds: [randomId()],
+      frameId: skeleton.frameId ?? null,
+    };
+    if (ghost) anchor.version = ghost.version + 1;
+    tx.add(anchor);
+    this.fillIcon(tx, anchor, { ref, item, x: Number(skeleton.x) || 0, y: Number(skeleton.y) || 0, size: skeleton.size, label: skeleton.label });
+    return anchor;
+  }
+
+  /** Draw an icon's parts for its anchor, and size the anchor around the drawing and its label. */
+  fillIcon(tx, anchor, { ref, item, x, y, size = DEFAULT_ICON_SIZE, label }) {
+    const text = label == null ? "" : String(label);
+    const { elements, footprint } = instantiateIcon(item, { x, y, size, label: text });
+    const groupId = anchor.groupIds[anchor.groupIds.length - 1];
+    Object.assign(anchor, { x, y, width: footprint.width, height: footprint.height });
+    anchor.customData = { icon: ref, iconName: item.name, iconSize: size, iconLabel: text };
+    for (const el of elements) {
+      tx.add({ ...el, groupIds: [...el.groupIds, groupId], frameId: anchor.frameId, customData: { ...el.customData, iconPart: anchor.id } });
+    }
+    if (text) {
+      const caption = textElement({ text, fontSize: 16, textAlign: "center" });
+      caption.x = x + (footprint.width - caption.width) / 2;
+      caption.y = y + footprint.icon.height + 8;
+      Object.assign(caption, { groupIds: [groupId], frameId: anchor.frameId, customData: { iconPart: anchor.id } });
+      tx.add(caption);
+    }
+  }
+
+  iconParts(anchorId) {
+    return this.list().filter((el) => el.customData?.iconPart === anchorId);
+  }
+
+  /** Move an icon with its parts, or redraw it when its drawing, size or label changes. */
+  patchIcon(tx, anchor, skeleton) {
+    const data = anchor.customData;
+    const x = Number.isFinite(skeleton.x) ? skeleton.x : anchor.x;
+    const y = Number.isFinite(skeleton.y) ? skeleton.y : anchor.y;
+    if (skeleton.frameId !== undefined) anchor.frameId = skeleton.frameId;
+    const label = skeleton.label === undefined ? data.iconLabel : String(skeleton.label ?? "");
+    const size = skeleton.size ?? data.iconSize;
+    const redraw = (skeleton.icon !== undefined && skeleton.icon !== data.icon) || size !== data.iconSize || label !== data.iconLabel;
+    if (redraw) {
+      const found = findIcon(skeleton.icon ?? data.icon);
+      for (const part of this.iconParts(anchor.id)) tx.change(part.id).isDeleted = true;
+      this.fillIcon(tx, anchor, { ...found, x, y, size, label });
+      return true;
+    }
+    const dx = x - anchor.x;
+    const dy = y - anchor.y;
+    for (const part of this.iconParts(anchor.id)) {
+      const moving = tx.change(part.id);
+      moving.x += dx;
+      moving.y += dy;
+      moving.frameId = anchor.frameId;
+    }
+    anchor.x = x;
+    anchor.y = y;
+    return Boolean(dx || dy);
   }
 
   buildLinear(tx, type, skeleton) {
@@ -276,6 +353,7 @@ export class Board {
   /** Apply a short-form patch. Returns true when geometry moved. */
   patch(tx, id, skeleton) {
     const element = tx.change(id);
+    if (element.customData?.icon) return this.patchIcon(tx, element, skeleton);
     const requested = skeleton.type ? normalizeType(skeleton.type) : element.type;
     if (requested !== element.type) throw new Error(`"${id}" is a ${element.type}; erase it to change its type`);
     const before = { x: element.x, y: element.y, width: element.width, height: element.height };
@@ -411,6 +489,7 @@ export class Board {
         if (!element) return;
         tx.change(id).isDeleted = true;
         erased.push(id);
+        for (const part of this.iconParts(id)) tx.change(part.id).isDeleted = true;
         for (const bound of element.boundElements ?? []) {
           const dependent = this.get(bound.id);
           if (!dependent) continue;

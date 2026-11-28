@@ -1,4 +1,4 @@
-import { Excalidraw } from "@excalidraw/excalidraw";
+import { Excalidraw, useHandleLibrary } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chat, Rail } from "./Chat.jsx";
@@ -8,6 +8,25 @@ import { BoardSync } from "./sync.js";
 
 const UI_OPTIONS = { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: true } };
 const KIND = { iframe: "html card", freedraw: "freehand stroke" };
+
+/**
+ * The Library panel is stored on the server: what the user added by hand, plus every library an
+ * agent installed. Only the hand-added items are saved back.
+ */
+const libraryAdapter = {
+  load: async () => {
+    try {
+      const response = await fetch("/api/library/panel");
+      return response.ok ? { libraryItems: (await response.json()).libraryItems } : null;
+    } catch {
+      return null;
+    }
+  },
+  save: async ({ libraryItems }) => {
+    const own = libraryItems.filter((item) => !String(item.id).startsWith("drawloop:"));
+    await fetch("/api/library/panel", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ libraryItems: own }) }).catch(() => {});
+  },
+};
 const TITLED = new Set(["rectangle", "ellipse", "diamond"]);
 const MIN_CHAT = 320;
 const MAX_CHAT = 640;
@@ -30,6 +49,7 @@ function store(key, value) {
 
 /** A shape's name: its bound label, or the topmost free text placed inside it. */
 function labelOf(element, elements) {
+  if (element.customData?.icon) return element.customData.iconLabel || element.customData.iconName;
   if (element.type === "text") return element.text;
   if (element.type === "frame") return element.name;
   const bound = (element.boundElements ?? []).find((b) => b.type === "text");
@@ -55,12 +75,15 @@ function describeTargets(api, ids) {
   for (const id of ids) {
     let element = elements.get(id);
     if (element?.type === "text" && element.containerId) element = elements.get(element.containerId);
+    // Any piece of an icon stands for the icon.
+    if (element?.customData?.iconPart) element = elements.get(element.customData.iconPart);
     if (!element || seen.has(element.id)) continue;
     seen.add(element.id);
+    const icon = Boolean(element.customData?.icon);
     targets.push({
       id: element.id,
-      type: element.type,
-      kind: KIND[element.type] ?? element.type,
+      type: icon ? "icon" : element.type,
+      kind: icon ? "icon" : (KIND[element.type] ?? element.type),
       label: (labelOf(element, elements) ?? "").replace(/\s+/g, " ").slice(0, 60),
     });
   }
@@ -91,6 +114,9 @@ export default function App() {
   const [focusSignal, setFocusSignal] = useState(0);
   const [resizing, setResizing] = useState(false);
   const followRef = useRef(follow);
+  const apiRef = useRef(null);
+  apiRef.current = api;
+  useHandleLibrary({ excalidrawAPI: api, adapter: libraryAdapter });
   const seenRef = useRef(true);
   followRef.current = follow;
   // A reply counts as seen when the chat tab of the panel is showing and the page is in front.
@@ -127,6 +153,12 @@ export default function App() {
         onIssues: setIssues,
         onRounds: setRounds,
         onEnded: setEnded,
+        // A library the agent just installed goes into the user's Library panel too.
+        onLibrary: async (id) => {
+          const response = await fetch(`/api/library/panel?id=${encodeURIComponent(id)}`).catch(() => null);
+          if (!response?.ok || !apiRef.current) return;
+          apiRef.current.updateLibrary({ libraryItems: (await response.json()).libraryItems, merge: true });
+        },
         onAgentChange: (ids) => setAgentMarks((marks) => [...marks.slice(-4), { key: `${Date.now()}-${marks.length}`, at: Date.now(), ids }]),
         shouldFollow: () => followRef.current,
       }),

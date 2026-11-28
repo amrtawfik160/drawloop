@@ -100,6 +100,27 @@ export const TOOLS = [
     },
   },
   {
+    name: "library",
+    summary: "Find and install icon libraries: AWS, Azure, Kubernetes, UML and 200 more.",
+    description:
+      "Icons from the public Excalidraw library collection. action 'search' finds installed icons and libraries by words. 'install' downloads a library by id from libraries.excalidraw.com. 'list' shows installed libraries. 'items' lists the item names of an installed library. Draw an icon with an element of type 'icon'.",
+    positional: ["action", "query"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["search", "install", "list", "items"] },
+        query: { type: "string", description: "Words to search for, such as 'lambda' or 'kubernetes pod'." },
+        id: { type: "string", description: "Library id from a search result, such as 'childishgirl/aws-architecture-icons'." },
+      },
+      required: ["action"],
+    },
+    run: async (args) => {
+      const byId = args.action === "install" || args.action === "items";
+      const id = args.id ?? (byId ? args.query : undefined);
+      return { data: await call("/api/library", { action: args.action, query: byId && !args.id ? undefined : args.query, id }, { timeoutMs: 90000 }) };
+    },
+  },
+  {
     name: "erase",
     summary: "Delete elements by id, or the whole board.",
     description: "Deletes the elements with these ids, with their labels. Arrows attached to a deleted shape stay and become unattached. Pass all: true to clear the board.",
@@ -234,7 +255,7 @@ export const TOOLS = [
 const BOARD_ARGUMENT = { type: "string", description: "Path of the board's .excalidraw file. Default: the board you opened last." };
 
 for (const tool of TOOLS) {
-  if (tool.name === "guide") continue;
+  if (tool.name === "guide" || tool.name === "library") continue;
   tool.inputSchema.properties.board ??= BOARD_ARGUMENT;
   const run = tool.run;
   tool.run = (args = {}, context = {}) => run(args, { ...context, board: boardFor(tool, args) });

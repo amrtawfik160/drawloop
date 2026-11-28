@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
 import { describeBoard, lintBoard } from "./describe.js";
+import { installLibrary, itemNames, listInstalled, panelItems, readUserLibrary, searchLibraries, writeUserLibrary } from "./library.js";
 import { attachmentsDir, boardFileForKey, boardKey, resolveBoardFile, saveBoard } from "./persist.js";
 import { HttpError, Session, attachmentPath } from "./session.js";
 
@@ -245,6 +246,50 @@ export async function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", fil
     });
     return { saved: target };
   }));
+
+  // Icon libraries belong to the server, not to one board.
+  app.post("/api/library", async (req, res) => {
+    const body = req.body ?? {};
+    try {
+      if (body.action === "list") return res.json({ installed: listInstalled(), next_step: "Draw one with {\"type\":\"icon\",\"icon\":\"<library id>/<item name>\"}. Use action items to read a library's item names." });
+      if (body.action === "items") return res.json({ id: body.id, items: itemNames(String(body.id ?? ""), body.query ?? "").slice(0, 300) });
+      if (body.action === "install") {
+        const installed = await installLibrary(String(body.id ?? ""));
+        for (const session of sessions.values()) session.broadcast({ type: "library", id: installed.id });
+        return res.json({
+          installed: installed.id,
+          name: installed.name,
+          by: installed.by,
+          items: installed.items.length,
+          item_names: installed.items.slice(0, 120),
+          next_step: `Draw one with {"type":"icon","icon":"${installed.id}/${installed.items[0]}","label":"..."}. The user now has these icons in their Library panel too.`,
+        });
+      }
+      if (body.action === "search") {
+        const found = await searchLibraries(String(body.query ?? ""));
+        return res.json({
+          ...found,
+          next_step: found.ready_to_draw.length
+            ? "Use a ready_to_draw value as the icon of an element of type icon. Install another library with action install and its id."
+            : "Nothing installed matches. Install a library with action install and its id, then search again or read its items.",
+        });
+      }
+      return res.status(400).json({ error: "action must be search, install, list or items" });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+  });
+
+  // The user's own Library panel: installed libraries plus what they added by hand.
+  app.get("/api/library/panel", (req, res) => {
+    const id = typeof req.query.id === "string" ? req.query.id : null;
+    res.json({ libraryItems: id ? panelItems(id) : [...readUserLibrary(), ...panelItems()] });
+  });
+
+  app.put("/api/library/panel", (req, res) => {
+    if (!req.headers.origin) return res.status(403).json({ error: "only the board page may save the library" });
+    return res.json({ saved: writeUserLibrary(req.body?.libraryItems) });
+  });
 
   // Images the user pastes into a note. The agent receives each one as a file path.
   app.post("/api/attachments", express.raw({ type: () => true, limit: "10mb" }), (req, res) => {

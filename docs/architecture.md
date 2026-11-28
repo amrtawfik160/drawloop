@@ -55,8 +55,22 @@ Rules:
 - Only elements in the call without `x` and `y` are laid out. Everything else on the board stays put.
 - A laid-out arrow is an Excalidraw elbow arrow with a `fixedPoint` on each shape. Excalidraw reroutes elbow arrows itself when the user drags a shape. When the agent moves a shape, `routeLinear` reroutes with the simpler `elbowRoute`, and arrows whose two ends moved by the same amount only slide.
 - An arrow that arrives with a `route` keeps it. Without that exemption the reroute for moved shapes would overwrite ELK's route in the same draw.
+- When the agent moves or resizes one shape, `slideElbowEnds` keeps each attached route and moves only its two ends, using the `fixedPoint` each end was attached at. A planned route avoids other shapes, and a fresh simple route would not.
+- ELK ends an edge on the shape's border. `pullOut` moves each end 6 px toward the next point of the route, which is away from the shape, so `fixedPoint` lands exactly on a side.
 - When an existing group is laid out again and grows, elements below or right of its old bounds shift by the growth, so the group never lands on top of its neighbors.
 - ELK 0.9 crashes when `considerModelOrder` is set on a nested group. It is set on the root only, which is enough to keep groups in the order the agent listed them. If ELK still throws, the layout is retried with plain options.
+
+## Icons
+
+An icon is a drawing from an Excalidraw library, made of many elements. `Board.createIcon` adds one invisible rectangle, the anchor, and the drawing's elements as its parts.
+
+- The anchor carries the agent's id and `customData.icon`. Arrows attach to it, layout sizes it, and `look` and `poll` name it as `icon "label" (id)`.
+- Each part carries `customData.iconPart` with the anchor's id. `isIconPart` keeps parts out of the edit list, the description, the lint and the chat chips, the same way a bound label is kept out.
+- Anchor and parts share one group id, so Excalidraw moves, resizes and deletes them together when the user acts on any of them.
+- When the agent moves the anchor, `patchIcon` moves the parts by the same amount. A new label, size or drawing replaces the parts and keeps the anchor.
+- `src/server/library.js` reads libraries from `~/.drawloop/libraries`. It reaches the network only in `loadIndex` and `installLibrary`.
+
+A group of three or more elements that the user adds, such as a library item dragged from the panel, is reported to the agent as one line.
 
 ## The baseline
 

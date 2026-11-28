@@ -1,5 +1,6 @@
 // Automatic layout for draw: the agent names shapes and arrows, ELK decides where they go.
 // Frames become groups, arrows become right-angle routes, and arrow labels get room.
+import { DEFAULT_ICON_SIZE, findIcon, iconFootprint } from "./library.js";
 import {
   ARROW_GAP,
   LINEAR_TYPES,
@@ -52,6 +53,10 @@ function sizeOf(board, skeleton, type) {
   const existing = skeleton.id ? board.get(skeleton.id) : null;
   if (existing && skeleton.label === undefined && skeleton.text === undefined) {
     return { width: skeleton.width ?? existing.width, height: skeleton.height ?? existing.height };
+  }
+  if (type === "icon") {
+    const { width, height } = iconFootprint(findIcon(skeleton.icon ?? "").item, skeleton.size ?? DEFAULT_ICON_SIZE, skeleton.label ?? "");
+    return { width, height };
   }
   if (type === "text") {
     const text = skeleton.text ?? existing?.originalText ?? "";
@@ -194,9 +199,10 @@ export async function planLayout(board, skeletons, direction = "right", origin =
     node.skeleton.height = Math.round(position.height);
   }
 
+  // Move an end point off the shape's border, toward the next point of the route.
   const pullOut = (end, next) => {
-    const length = Math.hypot(end.x - next.x, end.y - next.y) || 1;
-    return { x: end.x + ((end.x - next.x) / length) * ARROW_GAP, y: end.y + ((end.y - next.y) / length) * ARROW_GAP };
+    const length = Math.hypot(next.x - end.x, next.y - end.y) || 1;
+    return { x: end.x + ((next.x - end.x) / length) * ARROW_GAP, y: end.y + ((next.y - end.y) / length) * ARROW_GAP };
   };
   const routed = new Map((graph.edges ?? []).map((edge) => [edge.id, edge]));
   for (const edge of edges) {

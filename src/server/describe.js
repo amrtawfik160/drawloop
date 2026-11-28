@@ -1,5 +1,5 @@
 import { LINEAR_TYPES, SHAPE_TYPES, absolutePoints, htmlOf, measureText } from "./skeleton.js";
-import { labelOf, nameOf } from "./diff.js";
+import { isIconPart, labelOf, nameOf } from "./diff.js";
 
 const round = (n) => Math.round(n);
 
@@ -54,8 +54,10 @@ export function lintBoard(elements) {
  * Problems an agent cannot see without a screenshot: clipped labels, overlapping shapes, arrows
  * through shapes. Each one names the elements involved, so the board can show them to the user.
  */
-export function lintIssues(elements) {
-  const map = new Map(elements.map((el) => [el.id, el]));
+export function lintIssues(all) {
+  // An icon is judged by its anchor box. The lines and shapes inside it are its own business.
+  const elements = all.filter((el) => !isIconPart(el));
+  const map = new Map(all.map((el) => [el.id, el]));
   const issues = [];
   const warnings = { push: (text, ...ids) => issues.push({ text, ids }) };
   const solids = elements.filter((el) => SHAPE_TYPES.has(el.type) || el.type === "iframe" || el.type === "image");
@@ -128,7 +130,8 @@ function describeElement(element, map) {
   if (element.type === "iframe") extras.push(`${(htmlOf(element) ?? "").length} chars of HTML`);
   if (element.frameId) extras.push(`in frame ${element.frameId}`);
   if (element.locked) extras.push("locked");
-  const kind = element.type === "iframe" ? "html" : element.type;
+  if (element.customData?.icon) extras.push(element.customData.icon);
+  const kind = element.customData?.icon ? "icon" : element.type === "iframe" ? "html" : element.type;
   return `${kind} ${element.id}${quoted} ${box(element)}${extras.length ? ` · ${extras.join(" · ")}` : ""}`;
 }
 
@@ -136,7 +139,7 @@ function describeElement(element, map) {
 export function describeBoard({ elements, file, selection = [], pending = null, ids = null }) {
   const map = new Map(elements.map((el) => [el.id, el]));
   const wanted = ids ? new Set(ids) : null;
-  const visible = elements.filter((el) => !(el.type === "text" && el.containerId && map.has(el.containerId)) && (!wanted || wanted.has(el.id)));
+  const visible = elements.filter((el) => !isIconPart(el) && !(el.type === "text" && el.containerId && map.has(el.containerId)) && (!wanted || wanted.has(el.id)));
   const lines = [`Board: ${file}`];
   if (!visible.length) {
     lines.push("The board is empty.");

@@ -65,6 +65,7 @@ const SHAPES = {
   frame: <path d="M6 2.5v15M14 2.5v15M2.5 6h15M2.5 14h15" />,
   iframe: <path d="M7 6.5 3.5 10 7 13.5M13 6.5l3.5 3.5-3.5 3.5" />,
   freedraw: <path d="M3 12c2-6 4-6 5-1.5s3 3 4-1 3-4 5 .5" />,
+  icon: <path d="M10 3.5l1.9 4 4.4.5-3.3 3 .9 4.3-3.9-2.2-3.9 2.2.9-4.3-3.3-3 4.4-.5Z" />,
   image: (
     <>
       <rect x="3" y="4.5" width="14" height="11" rx="2" />

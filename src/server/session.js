@@ -225,11 +225,14 @@ export class Session {
   /** The elements a chat message points at, as the chat shows them. */
   targetsOf(ids) {
     const map = this.board.elements;
+    const seen = new Set();
     return (Array.isArray(ids) ? ids : [])
       .map((id) => this.board.get(String(id)))
-      .filter(Boolean)
+      // A selected piece of an icon stands for the icon.
+      .map((el) => (el?.customData?.iconPart ? this.board.get(el.customData.iconPart) : el))
+      .filter((el) => el && !seen.has(el.id) && seen.add(el.id))
       .slice(0, 50)
-      .map((el) => ({ id: el.id, kind: kindOf(el), type: el.type, label: labelOf(el, map).replace(/\s+/g, " ").slice(0, 60) }));
+      .map((el) => ({ id: el.id, kind: kindOf(el), type: el.customData?.icon ? "icon" : el.type, label: labelOf(el, map).replace(/\s+/g, " ").slice(0, 60) }));
   }
 
   reply(text, ids, options) {

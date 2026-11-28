@@ -154,6 +154,9 @@ export class BoardSync {
       case "ended":
         this.handlers.onEnded(message.ended);
         break;
+      case "library":
+        this.handlers.onLibrary(message.id);
+        break;
       case "focus":
         this.handlers.onAgentChange(this.focus(message.ids));
         break;

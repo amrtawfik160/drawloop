@@ -362,6 +362,40 @@ export function setElbowRoute(element, points, start, end) {
   return element;
 }
 
+/** Where an elbow arrow's end sits for a shape now, from the spot on the shape it was attached to. */
+function attachedPoint(shape, fixedPoint, gap = ARROW_GAP) {
+  const [fx, fy] = fixedPoint;
+  const point = { x: shape.x + fx * shape.width, y: shape.y + fy * shape.height };
+  if (fx <= 0.001) return { point: { ...point, x: point.x - gap }, horizontal: true };
+  if (fx >= 0.999) return { point: { ...point, x: point.x + gap }, horizontal: true };
+  if (fy <= 0.001) return { point: { ...point, y: point.y - gap }, horizontal: false };
+  if (fy >= 0.999) return { point: { ...point, y: point.y + gap }, horizontal: false };
+  return null;
+}
+
+/**
+ * Keep an elbow arrow's route and only move its two ends to where their shapes are now.
+ * A planned route avoids other shapes, so it is worth keeping when a shape moves a little.
+ * Returns false when the route cannot stay right-angled this way.
+ */
+function slideElbowEnds(element, start, end) {
+  const points = absolutePoints(element);
+  if (points.length < 3 || !element.startBinding?.fixedPoint || !element.endBinding?.fixedPoint) return false;
+  const first = attachedPoint(start, element.startBinding.fixedPoint);
+  const last = attachedPoint(end, element.endBinding.fixedPoint);
+  if (!first || !last) return false;
+  if (points.length === 3 && first.horizontal === last.horizontal) return false;
+  const n = points.length - 1;
+  points[0] = first.point;
+  points[n] = last.point;
+  if (first.horizontal) points[1].y = first.point.y;
+  else points[1].x = first.point.x;
+  if (last.horizontal) points[n - 1].y = last.point.y;
+  else points[n - 1].x = last.point.x;
+  setLinearPoints(element, points);
+  return true;
+}
+
 // Recompute an arrow between the shapes it is bound to.
 export function routeLinear(element, lookup) {
   const points = absolutePoints(element);
@@ -369,7 +403,7 @@ export function routeLinear(element, lookup) {
   const end = element.endBinding ? lookup(element.endBinding.elementId) : null;
   if (element.elbowed) {
     if (!start || !end) return false;
-    setElbowRoute(element, elbowRoute(start, end), start, end);
+    if (!slideElbowEnds(element, start, end)) setElbowRoute(element, elbowRoute(start, end), start, end);
     return true;
   }
   if (points.length !== 2) return false;

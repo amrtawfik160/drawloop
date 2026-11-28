@@ -69,6 +69,14 @@ Frames
   {"id":"backend","type":"frame","x":60,"y":60,"width":520,"height":320,"name":"Backend"}
   Put an element in a frame with "frameId":"backend".
 
+Icons
+  {"id":"fn","type":"icon","icon":"childishgirl/aws-architecture-icons/Lambda","label":"Resize images","size":72}
+  An icon is a drawing from an Excalidraw library: AWS, Azure, GCP, Kubernetes, UML, people, devices and more.
+  Find one with library: action "search" and a query. Its ready_to_draw values go straight into icon.
+  When nothing installed matches, install a library from the search result with action "install" and its id.
+  size is the longest side in pixels. label is written under the icon.
+  An icon works like a shape: arrows attach to its id, layout places it, and you move it by id.
+
 HTML cards
   {"type":"html","x":640,"y":100,"width":420,"height":300,"html":"<h2>Latency</h2><table>...</table>"}
   See guide topic "html".
@@ -117,6 +125,7 @@ Structure
 - Flow in one direction and let layout place the shapes.
 - Put what belongs together in a frame and name the frame: a region, a service boundary, a team.
 - Give each shape type one meaning and keep it: rectangle for a service, ellipse for a data store, diamond for a decision.
+- Use an icon where the reader knows the picture: a cloud service, a database, a person, a phone. Search the libraries before you draw one from shapes.
 - Give each color one meaning and keep it. Three or four colors carry more than eight.
 - Keep a label to four words. Put the detail on a second line: "API\\nport 8080".
 - Label an arrow with what travels on it: "HTTPS", "order events", "reads".

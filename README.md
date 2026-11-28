@@ -97,6 +97,7 @@ The MCP tools and the CLI commands have the same names and arguments.
 | `guide` | Prints the workflow and the element format |
 | `open [board]` | Opens a board and returns its URL. The board is that `.excalidraw` file |
 | `draw` | Adds elements, or changes existing ones by id. `layout` places them automatically |
+| `library` | Searches and installs icon libraries from the Excalidraw collection |
 | `erase` | Deletes elements by id, or the whole board |
 | `look` | Returns the board as text, and as a PNG with `image` (`--out board.png` in the CLI) |
 | `mermaid` | Converts Mermaid text into editable shapes |
@@ -129,6 +130,23 @@ drawloop draw --layout right '[
 ```
 
 Frames wrap their members, shapes grow to fit their labels, and arrows take right-angle routes. Excalidraw reroutes those arrows when you drag a shape. After every draw the agent also gets warnings for anything that still overlaps or hides a label.
+
+## Icon libraries
+
+The public [Excalidraw library collection](https://libraries.excalidraw.com) has more than 200 libraries: AWS, Azure, Google Cloud, Kubernetes, UML, network gear, people, devices and more. An agent can search it, install a library and draw its icons by name.
+
+```sh
+drawloop library search "lambda"
+drawloop library install childishgirl/aws-architecture-icons
+drawloop draw --layout right '[
+  {"id":"api","type":"icon","icon":"childishgirl/aws-architecture-icons/API Gateway","label":"Public API"},
+  {"id":"fn","type":"icon","icon":"Lambda","label":"Resize images"},
+  {"type":"arrow","from":"api","to":"fn","label":"invoke"}]'
+```
+
+- An icon behaves like a shape. Arrows attach to it, layout places it, and it moves as one piece.
+- An installed library also appears in your own Library panel, so you can drag the same icons onto the board.
+- Libraries are downloaded from libraries.excalidraw.com on `install` and kept in `~/.drawloop/libraries`. drawloop ships none of them. Each belongs to its author, named in the result of `install`.
 
 ## Boards are files, and there can be many
 
@@ -182,6 +200,7 @@ Any reverse proxy works the same way. A request under a hostname that is not in 
 - `look` with an image and `mermaid` need the board open in a browser tab, because Excalidraw does the rendering. `look` as text works with no tab.
 - An HTML card shows as a placeholder box in a PNG.
 - The server listens on your machine only. It has no accounts and no sharing.
+- `library search` and `library install` are the only commands that use the network. They contact libraries.excalidraw.com.
 
 ## Credits
 

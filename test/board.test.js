@@ -200,6 +200,9 @@ test("layout places unplaced elements, sizes frames and routes right-angle arrow
   assert.equal(arrow.elbowed, true);
   assert.equal(arrow.startBinding.elementId, "client");
   assert.equal(arrow.endBinding.fixedPoint.length, 2);
+  const tip = arrow.x + arrow.points[arrow.points.length - 1][0];
+  assert.ok(tip < api.x && api.x - tip < 10, "the arrow stops just outside the shape it points at");
+  assert.ok(arrow.x > client.x + client.width, "and starts just outside the shape it leaves");
   assert.deepEqual(lintBoard(board.list()), []);
 });
 
@@ -231,4 +234,33 @@ test("an agent move of two connected shapes slides their arrow", () => {
   board.draw([{ id: "a", x: 50 }, { id: "b", x: 350 }]);
   assert.deepEqual(board.get("ab").points, route);
   assert.equal(board.get("ab").x, x + 50);
+});
+
+test("a small agent move keeps a planned arrow route and only slides its ends", async () => {
+  const board = new Board();
+  await board.drawLaidOut(
+    [
+      { id: "a", type: "rectangle", label: "A" },
+      { id: "b", type: "rectangle", label: "B" },
+      { id: "c", type: "rectangle", label: "C" },
+      { id: "ab", type: "arrow", from: "a", to: "b" },
+      { id: "ac", type: "arrow", from: "a", to: "c" },
+    ],
+    "right",
+  );
+  const bent = ["ab", "ac"].map((id) => board.get(id)).find((arrow) => arrow.points.length >= 4);
+  assert.ok(bent, "one of the two arrows has a jog");
+  const count = bent.points.length;
+  const target = board.get(bent.endBinding.elementId);
+  board.draw([{ id: target.id, y: target.y + 12 }]);
+  const moved = board.get(bent.id);
+  assert.equal(moved.points.length, count, "the route kept its bends");
+  const [lastX, lastY] = moved.points[moved.points.length - 1];
+  const centerY = target.y + target.height / 2;
+  assert.ok(Math.abs(moved.y + lastY - centerY) < 1.5, "the end follows the shape");
+  assert.ok(Math.abs(moved.x + lastX - (target.x - 6)) < 1.5);
+  for (let i = 1; i < moved.points.length; i += 1) {
+    const [dx, dy] = [moved.points[i][0] - moved.points[i - 1][0], moved.points[i][1] - moved.points[i - 1][1]];
+    assert.ok(Math.abs(dx) < 0.01 || Math.abs(dy) < 0.01, "every segment is still horizontal or vertical");
+  }
 });

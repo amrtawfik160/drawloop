@@ -10,8 +10,12 @@ const short = (text, max = 48) => {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 
+/** A piece of an icon's drawing. It is never named or reported: its icon is. */
+export const isIconPart = (element) => Boolean(element?.customData?.iconPart);
+
 export function labelOf(element, map) {
   if (!element) return "";
+  if (element.customData?.icon) return element.customData.iconLabel || element.customData.iconName || "";
   if (element.type === "text") return element.originalText ?? element.text ?? "";
   if (element.type === "frame") return element.name ?? "";
   const bound = (element.boundElements ?? []).find((b) => b.type === "text");
@@ -39,6 +43,7 @@ function innerTitle(shape, map) {
 }
 
 export function kindOf(element) {
+  if (element.customData?.icon) return "icon";
   if (element.type === "iframe") return "html card";
   if (element.type === "freedraw") return "freehand stroke";
   return element.type;
@@ -50,9 +55,13 @@ export function nameOf(element, map) {
   return `${kindOf(element)}${label ? ` "${short(label)}"` : ""} (${element.id})`;
 }
 
+/** Elements that are reported through another element: a label through its shape, an icon's parts through the icon. */
 function isBoundText(element, map) {
-  return element.type === "text" && element.containerId && map.has(element.containerId);
+  return isIconPart(element) || (element.type === "text" && element.containerId && map.has(element.containerId));
 }
+
+/** The outermost group an element belongs to, as Excalidraw orders them. */
+const outerGroup = (element) => element.groupIds?.[element.groupIds.length - 1] ?? null;
 
 function endName(binding, map) {
   const target = binding ? map.get(binding.elementId) : null;
@@ -111,10 +120,29 @@ export function diffScenes(base, current) {
   const changed = [];
   const moves = new Map();
 
-  for (const [id, element] of live) {
-    if (base.has(id) || isBoundText(element, live)) continue;
-    added.push(id);
-    lines.push(describeAdded(element, live));
+  // A library item or a pasted drawing arrives as one group of many elements. It gets one line.
+  const arrivals = [...live].filter(([id, element]) => !base.has(id) && !isBoundText(element, live)).map(([, element]) => element);
+  const groups = new Map();
+  for (const element of arrivals) {
+    const group = outerGroup(element);
+    if (group) groups.set(group, [...(groups.get(group) ?? []), element]);
+  }
+  const reported = new Set();
+  for (const element of arrivals) {
+    added.push(element.id);
+    const members = groups.get(outerGroup(element)) ?? [];
+    if (members.length < 3) {
+      lines.push(describeAdded(element, live));
+      continue;
+    }
+    if (reported.has(outerGroup(element))) continue;
+    reported.add(outerGroup(element));
+    const minX = Math.min(...members.map((el) => el.x));
+    const minY = Math.min(...members.map((el) => el.y));
+    const words = members.filter((el) => el.type === "text" && el.text).map((el) => short(el.text, 30)).slice(0, 3);
+    lines.push(
+      `Added a drawing of ${members.length} grouped elements at (${round(minX)}, ${round(minY)})${words.length ? `, with the text ${words.map((w) => `"${w}"`).join(", ")}` : ""}. Its elements: ${members.slice(0, 3).map((el) => el.id).join(", ")}${members.length > 3 ? ", and more" : ""}`,
+    );
   }
   for (const [id, element] of base) {
     if (live.has(id) || isBoundText(element, base)) continue;
