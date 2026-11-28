@@ -1,0 +1,52 @@
+{
+  "name": "drawloop",
+  "version": "0.1.0",
+  "description": "A live Excalidraw board your coding agent draws on, with a chat sidebar that sends your edits and notes back to the agent.",
+  "type": "module",
+  "bin": {
+    "drawloop": "bin/drawloop.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "dist",
+    "skills",
+    "docs",
+    "AGENTS.md",
+    "NOTICE.md"
+  ],
+  "scripts": {
+    "build": "vite build && node scripts/copy-fonts.js",
+    "dev": "vite",
+    "start": "node bin/drawloop.js serve",
+    "test": "node --test",
+    "prepare": "npm run build"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "excalidraw",
+    "mcp",
+    "agent",
+    "whiteboard",
+    "diagram",
+    "feedback",
+    "cli"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "fractional-indexing": "^3.4.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "^2.2.2",
+    "@vitejs/plugin-react": "^4.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.4.6"
+  }
+}

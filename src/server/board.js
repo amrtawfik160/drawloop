@@ -1,0 +1,453 @@
+import { generateNKeysBetween } from "fractional-indexing";
+import {
+  LINEAR_TYPES,
+  PASSTHROUGH_KEYS,
+  SHAPE_TYPES,
+  absolutePoints,
+  asPoint,
+  fontId,
+  frameElement,
+  htmlElement,
+  labelElement,
+  layoutLabel,
+  linearElement,
+  measureText,
+  normalizeType,
+  routeLinear,
+  setLinearPoints,
+  shapeElement,
+  textElement,
+  touch,
+  wrapHtml,
+} from "./skeleton.js";
+
+const clone = (value) => structuredClone(value);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function compareIndex(a, b) {
+  if (a.index === b.index) return 0;
+  if (a.index == null) return 1;
+  if (b.index == null) return -1;
+  return a.index < b.index ? -1 : 1;
+}
+
+/**
+ * The scene, plus the baseline: the scene as the agent last knew it.
+ * Agent writes change both. User edits change only the scene, so the
+ * difference between the two is exactly what the user did since the agent looked.
+ */
+export class Board {
+  constructor({ elements = [], files = {}, baseline = null } = {}) {
+    this.elements = new Map();
+    this.files = { ...files };
+    for (const element of elements) {
+      if (element?.id && !element.isDeleted) this.elements.set(element.id, element);
+    }
+    this.repairIndices();
+    this.baseline = new Map();
+    for (const element of baseline ?? this.list()) this.baseline.set(element.id, clone(element));
+  }
+
+  get(id) {
+    const element = this.elements.get(id);
+    return element && !element.isDeleted ? element : null;
+  }
+
+  /** Live elements in z-order. */
+  list() {
+    return [...this.elements.values()].filter((el) => !el.isDeleted).sort(compareIndex);
+  }
+
+  all() {
+    return [...this.elements.values()].sort(compareIndex);
+  }
+
+  labelText(element) {
+    const bound = (element.boundElements ?? []).find((b) => b.type === "text");
+    return bound ? this.get(bound.id) : null;
+  }
+
+  repairIndices() {
+    const ordered = this.all();
+    const valid = ordered.every((el, i) => typeof el.index === "string" && (i === 0 || ordered[i - 1].index < el.index));
+    if (valid) return;
+    const keys = generateNKeysBetween(null, null, ordered.length);
+    ordered.forEach((el, i) => (el.index = keys[i]));
+  }
+
+  topIndices(count) {
+    let top = null;
+    for (const el of this.elements.values()) {
+      if (typeof el.index === "string" && (top === null || el.index > top)) top = el.index;
+    }
+    try {
+      return generateNKeysBetween(top, null, count);
+    } catch {
+      this.repairIndices();
+      return this.topIndices(count);
+    }
+  }
+
+  // ---- agent writes -------------------------------------------------------
+
+  /** Record an agent write so it is not reported back as a user edit. */
+  commit(before, after) {
+    if (after.isDeleted) {
+      this.baseline.delete(after.id);
+      return;
+    }
+    const known = this.baseline.get(after.id);
+    if (!before) {
+      this.baseline.set(after.id, clone(after));
+      return;
+    }
+    if (!known) return; // the user added it and has not sent it yet
+    for (const key of Object.keys(after)) {
+      if (!same(before[key], after[key])) known[key] = clone(after[key]);
+    }
+  }
+
+  /**
+   * Run an agent mutation and return the elements it changed.
+   * `mutate` receives `change(id)`, which returns a writable element and tracks it.
+   */
+  transaction(mutate) {
+    const before = new Map();
+    const created = [];
+    const tx = {
+      change: (id) => {
+        const element = this.elements.get(id);
+        if (!element) return null;
+        if (!before.has(id)) before.set(id, clone(element));
+        return element;
+      },
+      add: (element) => {
+        before.set(element.id, null);
+        created.push(element);
+        this.elements.set(element.id, element);
+        return element;
+      },
+    };
+    const result = mutate(tx);
+    if (created.length) {
+      const keys = this.topIndices(created.length);
+      created.forEach((element, i) => (element.index = keys[i]));
+    }
+    const changed = [];
+    const now = Date.now();
+    for (const [id, previous] of before) {
+      const element = this.elements.get(id);
+      if (previous && same(previous, element)) continue;
+      if (previous) touch(element, now);
+      this.commit(previous, element);
+      changed.push(element);
+    }
+    return { result, changed };
+  }
+
+  /** Create or update elements from the short form. Existing ids are patched. */
+  draw(skeletons) {
+    const created = [];
+    const updated = [];
+    const errors = [];
+    const input = (Array.isArray(skeletons) ? skeletons : [skeletons]).filter((s) => s && typeof s === "object");
+    const isLinear = (s) => LINEAR_TYPES.has(normalizeType(s.type ?? this.elements.get(s.id)?.type));
+    const ordered = [...input.filter((s) => !isLinear(s)), ...input.filter(isLinear)];
+
+    const { changed } = this.transaction((tx) => {
+      const moved = new Set();
+      for (const skeleton of ordered) {
+        try {
+          const existing = skeleton.id ? this.get(skeleton.id) : null;
+          if (existing) {
+            if (this.patch(tx, existing.id, skeleton)) moved.add(existing.id);
+            updated.push(existing.id);
+          } else {
+            created.push(this.create(tx, skeleton).id);
+          }
+        } catch (error) {
+          errors.push({ id: skeleton.id ?? null, error: error.message });
+        }
+      }
+      for (const id of moved) this.relayoutDependents(tx, id);
+    });
+    return { created, updated, errors, changed };
+  }
+
+  create(tx, skeleton) {
+    const type = normalizeType(skeleton.type);
+    // A deleted element keeps its id. Reusing it needs a higher version to win in the browser.
+    const ghost = skeleton.id ? this.elements.get(skeleton.id) : null;
+    if (ghost) this.elements.delete(ghost.id);
+    let element;
+    if (SHAPE_TYPES.has(type)) element = shapeElement(type, skeleton);
+    else if (type === "text") element = textElement(skeleton);
+    else if (type === "frame") element = frameElement(skeleton);
+    else if (type === "iframe") element = htmlElement(skeleton);
+    else if (LINEAR_TYPES.has(type)) element = this.buildLinear(tx, type, skeleton);
+    else throw new Error(`unknown type "${skeleton.type}". Use rectangle, ellipse, diamond, text, arrow, line, frame or html`);
+    if (ghost) element.version = ghost.version + 1;
+    tx.add(element);
+    if (skeleton.label != null && skeleton.label !== "" && (SHAPE_TYPES.has(type) || type === "arrow")) {
+      const label = tx.add(labelElement(element, skeleton.label, skeleton));
+      element.boundElements = [...(element.boundElements ?? []), { type: "text", id: label.id }];
+    }
+    return element;
+  }
+
+  buildLinear(tx, type, skeleton) {
+    const element = linearElement(type, skeleton);
+    if (Array.isArray(skeleton.points) && skeleton.points.length >= 2) {
+      // Absolute waypoints.
+      setLinearPoints(element, skeleton.points.map(asPoint));
+      return element;
+    }
+    const ends = [this.resolveEnd(skeleton.from, "from"), this.resolveEnd(skeleton.to, "to")];
+    const fallback = [
+      { x: element.x, y: element.y },
+      { x: element.x + (element.width || 120), y: element.y + (element.height || 0) },
+    ];
+    setLinearPoints(element, ends.map((end, i) => end.point ?? fallback[i]));
+    if (ends[0].shape) this.bind(tx, element, "startBinding", ends[0].shape);
+    if (ends[1].shape) this.bind(tx, element, "endBinding", ends[1].shape);
+    routeLinear(element, (id) => this.get(id));
+    return element;
+  }
+
+  resolveEnd(value, name) {
+    if (value == null) return {};
+    const point = asPoint(value);
+    if (point) return { point };
+    const shape = this.get(String(value));
+    if (!shape) throw new Error(`${name} "${value}" is not an element on the board`);
+    if (LINEAR_TYPES.has(shape.type)) throw new Error(`${name} "${value}" is a ${shape.type}; connect to a shape`);
+    return { shape, point: { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 } };
+  }
+
+  bind(tx, linear, side, shape) {
+    this.unbind(tx, linear, side);
+    linear[side] = { elementId: shape.id, focus: 0, gap: 6 };
+    const target = tx.change(shape.id);
+    if (!(target.boundElements ?? []).some((b) => b.id === linear.id)) {
+      target.boundElements = [...(target.boundElements ?? []), { type: linear.type, id: linear.id }];
+    }
+  }
+
+  unbind(tx, linear, side) {
+    const previous = linear[side]?.elementId;
+    linear[side] = null;
+    const other = side === "startBinding" ? linear.endBinding : linear.startBinding;
+    if (!previous || other?.elementId === previous) return;
+    const target = tx.change(previous);
+    if (target?.boundElements) target.boundElements = target.boundElements.filter((b) => b.id !== linear.id);
+  }
+
+  /** Apply a short-form patch. Returns true when geometry moved. */
+  patch(tx, id, skeleton) {
+    const element = tx.change(id);
+    const requested = skeleton.type ? normalizeType(skeleton.type) : element.type;
+    if (requested !== element.type) throw new Error(`"${id}" is a ${element.type}; erase it to change its type`);
+    const before = { x: element.x, y: element.y, width: element.width, height: element.height };
+
+    for (const key of PASSTHROUGH_KEYS) if (skeleton[key] !== undefined && key in element) element[key] = skeleton[key];
+    if (skeleton.sharp === true) element.roundness = null;
+    if (skeleton.fontFamily !== undefined && element.type === "text") element.fontFamily = fontId(skeleton.fontFamily);
+    if (skeleton.fontSize !== undefined && element.type === "text") element.fontSize = skeleton.fontSize;
+
+    if (LINEAR_TYPES.has(element.type)) {
+      this.patchLinear(tx, element, skeleton);
+    } else {
+      for (const key of ["x", "y", "width", "height"]) if (Number.isFinite(skeleton[key])) element[key] = skeleton[key];
+    }
+    if (element.type === "text" && !element.containerId) this.patchText(element, skeleton);
+    if (element.type === "iframe" && skeleton.html !== undefined) {
+      element.customData = { ...element.customData, generationData: { status: "done", html: wrapHtml(skeleton.html) } };
+    }
+    if (skeleton.label !== undefined) this.patchLabel(tx, element, skeleton);
+    else if (skeleton.fontSize !== undefined || skeleton.textColor !== undefined) this.patchLabel(tx, element, skeleton, true);
+
+    return ["x", "y", "width", "height"].some((key) => before[key] !== element[key]);
+  }
+
+  patchText(element, skeleton) {
+    if (skeleton.text === undefined && skeleton.fontSize === undefined && skeleton.fontFamily === undefined) return;
+    if (skeleton.text !== undefined) element.originalText = String(skeleton.text);
+    const fixedWidth = element.autoResize === false ? element.width : undefined;
+    const measured = measureText(element.originalText ?? element.text, element.fontSize, element.fontFamily, fixedWidth);
+    element.text = measured.wrapped;
+    element.height = measured.height;
+    element.lineHeight = measured.lineHeight;
+    if (!fixedWidth) element.width = measured.width;
+  }
+
+  patchLinear(tx, element, skeleton) {
+    if (Array.isArray(skeleton.points) && skeleton.points.length >= 2) {
+      this.unbind(tx, element, "startBinding");
+      this.unbind(tx, element, "endBinding");
+      setLinearPoints(element, skeleton.points.map(asPoint));
+      return;
+    }
+    const points = absolutePoints(element);
+    for (const [key, side, index] of [
+      ["from", "startBinding", 0],
+      ["to", "endBinding", points.length - 1],
+    ]) {
+      if (skeleton[key] === undefined) continue;
+      const end = this.resolveEnd(skeleton[key], key);
+      if (end.shape) this.bind(tx, element, side, end.shape);
+      else this.unbind(tx, element, side);
+      if (end.point) points[index] = end.point;
+    }
+    if (skeleton.from !== undefined || skeleton.to !== undefined) {
+      setLinearPoints(element, points.length === 2 ? points : [points[0], points[points.length - 1]]);
+      routeLinear(element, (id) => this.get(id));
+    } else if (!element.startBinding && !element.endBinding) {
+      if (Number.isFinite(skeleton.x)) element.x = skeleton.x;
+      if (Number.isFinite(skeleton.y)) element.y = skeleton.y;
+    }
+  }
+
+  patchLabel(tx, element, skeleton, styleOnly = false) {
+    const current = this.labelText(element);
+    if (styleOnly && !current) return;
+    if (!styleOnly && (skeleton.label === null || skeleton.label === "")) {
+      if (current) {
+        tx.change(current.id).isDeleted = true;
+        element.boundElements = (element.boundElements ?? []).filter((b) => b.id !== current.id);
+      }
+      return;
+    }
+    if (!current) {
+      const label = tx.add(labelElement(element, skeleton.label, skeleton));
+      element.boundElements = [...(element.boundElements ?? []), { type: "text", id: label.id }];
+      return;
+    }
+    const label = tx.change(current.id);
+    if (!styleOnly) label.originalText = String(skeleton.label);
+    if (skeleton.fontSize !== undefined) label.fontSize = skeleton.fontSize;
+    if (skeleton.fontFamily !== undefined) label.fontFamily = fontId(skeleton.fontFamily);
+    if (skeleton.textColor !== undefined) label.strokeColor = skeleton.textColor;
+    layoutLabel(label, element);
+  }
+
+  /** After an agent moves or resizes a shape, keep its label centered and its arrows attached. */
+  relayoutDependents(tx, id) {
+    const element = this.get(id);
+    if (!element) return;
+    for (const bound of element.boundElements ?? []) {
+      const dependent = this.get(bound.id);
+      if (!dependent) continue;
+      if (bound.type === "text") layoutLabel(tx.change(dependent.id), element);
+      else if (LINEAR_TYPES.has(dependent.type)) {
+        const linear = tx.change(dependent.id);
+        if (routeLinear(linear, (other) => this.get(other))) {
+          const label = this.labelText(linear);
+          if (label) layoutLabel(tx.change(label.id), linear);
+        }
+      }
+    }
+    if (LINEAR_TYPES.has(element.type)) {
+      const label = this.labelText(element);
+      if (label) layoutLabel(tx.change(label.id), element);
+    }
+  }
+
+  erase(ids) {
+    const targets = ids === "all" ? this.list().map((el) => el.id) : ids;
+    const erased = [];
+    const { changed } = this.transaction((tx) => {
+      const remove = (id) => {
+        const element = this.get(id);
+        if (!element) return;
+        tx.change(id).isDeleted = true;
+        erased.push(id);
+        for (const bound of element.boundElements ?? []) {
+          const dependent = this.get(bound.id);
+          if (!dependent) continue;
+          if (bound.type === "text") tx.change(dependent.id).isDeleted = true;
+          else {
+            const linear = tx.change(dependent.id);
+            if (linear.startBinding?.elementId === id) linear.startBinding = null;
+            if (linear.endBinding?.elementId === id) linear.endBinding = null;
+          }
+        }
+        for (const side of ["startBinding", "endBinding"]) {
+          const shape = element[side] && this.get(element[side].elementId);
+          if (shape) {
+            const target = tx.change(shape.id);
+            target.boundElements = (target.boundElements ?? []).filter((b) => b.id !== id);
+          }
+        }
+        const container = element.containerId && this.get(element.containerId);
+        if (container) {
+          const target = tx.change(container.id);
+          target.boundElements = (target.boundElements ?? []).filter((b) => b.id !== id);
+        }
+        if (element.type === "frame") {
+          for (const child of this.list()) if (child.frameId === id) tx.change(child.id).frameId = null;
+        }
+      };
+      for (const id of targets) remove(id);
+    });
+    return { erased, changed };
+  }
+
+  /** Take finished Excalidraw elements produced for the agent (a Mermaid conversion). */
+  ingest(elements) {
+    const { changed } = this.transaction((tx) => {
+      for (const element of elements) {
+        if (!element?.id || this.elements.has(element.id)) continue;
+        tx.add({ ...element, index: null });
+      }
+    });
+    return { changed };
+  }
+
+  /** Replace the scene with a saved list of elements, as an agent write. */
+  replaceWith(elements) {
+    const keep = new Set(elements.map((el) => el.id));
+    const { changed } = this.transaction((tx) => {
+      for (const element of this.list()) if (!keep.has(element.id)) tx.change(element.id).isDeleted = true;
+      for (const saved of elements) {
+        const current = this.elements.get(saved.id);
+        if (!current) {
+          tx.add({ ...clone(saved), index: null });
+          continue;
+        }
+        const target = tx.change(saved.id);
+        const { version, versionNonce, updated, index } = target;
+        Object.assign(target, clone(saved), { version, versionNonce, updated, index, isDeleted: false });
+      }
+    });
+    return { changed };
+  }
+
+  // ---- user edits ---------------------------------------------------------
+
+  /** Accept element copies from a browser tab. The higher version wins, as in Excalidraw collaboration. */
+  applyUserPatch(elements) {
+    const accepted = [];
+    const rejected = [];
+    for (const incoming of elements ?? []) {
+      if (!incoming?.id || typeof incoming.version !== "number") continue;
+      const stored = this.elements.get(incoming.id);
+      const wins =
+        !stored ||
+        incoming.version > stored.version ||
+        (incoming.version === stored.version && incoming.versionNonce < stored.versionNonce);
+      if (wins) {
+        this.elements.set(incoming.id, incoming);
+        accepted.push(incoming);
+      } else if (incoming.version !== stored.version || incoming.versionNonce !== stored.versionNonce) {
+        // The sender holds a losing copy. It gets the stored one back.
+        rejected.push(stored);
+      }
+    }
+    return { accepted, rejected };
+  }
+
+  /** The agent now knows the current scene. */
+  markSeen() {
+    this.baseline = new Map(this.list().map((el) => [el.id, clone(el)]));
+  }
+}

@@ -1,0 +1,283 @@
+import {
+  CaptureUpdateAction,
+  FONT_FAMILY,
+  convertToExcalidrawElements,
+  exportToBlob,
+  exportToCanvas,
+  getCommonBounds,
+  reconcileElements,
+  restoreElements,
+} from "@excalidraw/excalidraw";
+
+const FLUSH_MS = 120;
+const RESTORE = { refreshDimensions: true, repairBindings: true };
+
+// Excalidraw measures text with whatever font the browser has at that moment, and loads its
+// fonts lazily. A tiny off-screen export of every family loads them before the first scene is
+// measured. (Approach from yctimlin/mcp_excalidraw.)
+let fontsLoaded = null;
+function loadFonts() {
+  const latin = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
+  fontsLoaded ??= Promise.race([
+    exportToCanvas({
+      elements: convertToExcalidrawElements(
+        Object.values(FONT_FAMILY).map((fontFamily, i) => ({ type: "text", x: 0, y: i * 40, text: latin, fontFamily })),
+      ),
+      appState: {},
+      files: null,
+    }).then(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, 4000)),
+  ]).catch(() => undefined);
+  return fontsLoaded;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Keeps this tab's Excalidraw scene and the server's scene the same.
+ * Each element carries a version. A copy travels only when its version differs from the
+ * last one exchanged, and the higher version wins on both sides.
+ */
+export class BoardSync {
+  constructor(handlers) {
+    this.handlers = handlers;
+    this.api = null;
+    this.socket = null;
+    this.synced = new Map();
+    this.outgoing = new Set();
+    this.sentFiles = new Set();
+    this.backlog = [];
+    this.pendingInit = null;
+    this.ready = false;
+    this.file = null;
+    this.selectionKey = "";
+    this.flushTimer = null;
+    this.closed = false;
+  }
+
+  attach(api) {
+    this.api = api;
+    if (this.pendingInit) this.applyInit(this.pendingInit);
+  }
+
+  connect() {
+    const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+    const socket = new WebSocket(`${scheme}://${window.location.host}/ws`);
+    this.socket = socket;
+    socket.onopen = () => this.handlers.onStatus(true);
+    socket.onmessage = (event) => this.receive(JSON.parse(event.data));
+    socket.onclose = () => {
+      if (this.socket !== socket || this.closed) return;
+      this.ready = false;
+      this.handlers.onStatus(false);
+      setTimeout(() => this.connect(), 1500);
+    };
+  }
+
+  close() {
+    this.closed = true;
+    this.socket?.close();
+  }
+
+  send(message) {
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.socket.send(JSON.stringify(message));
+    return true;
+  }
+
+  receive(message) {
+    switch (message.type) {
+      case "init":
+        this.handlers.onInit(message);
+        if (this.api) this.applyInit(message);
+        else this.pendingInit = message;
+        break;
+      case "patch":
+        if (this.ready) this.applyRemote(message.elements, message.actor);
+        else this.backlog.push(message);
+        break;
+      case "files":
+        this.addFiles(message.files);
+        break;
+      case "message":
+        this.handlers.onMessage(message.message);
+        break;
+      case "presence":
+        this.handlers.onPresence(message.presence);
+        break;
+      case "pending":
+        this.handlers.onPending(message);
+        break;
+      case "focus":
+        this.focus(message.ids);
+        break;
+      case "export":
+      case "mermaid":
+        this.answer(message);
+        break;
+      default:
+    }
+  }
+
+  addFiles(files) {
+    const list = Object.values(files ?? {});
+    if (!list.length || !this.api) return;
+    this.api.addFiles(list);
+    for (const file of list) this.sentFiles.add(file.id);
+  }
+
+  async applyInit(message) {
+    this.pendingInit = null;
+    this.ready = false;
+    await loadFonts();
+    const api = this.api;
+    const sameBoard = this.file === message.board.file;
+    this.file = message.board.file;
+    this.addFiles(message.files);
+    const remote = restoreElements(message.elements, null, RESTORE);
+    // A reconnect to the same board keeps edits made while offline. A different board replaces the scene.
+    const local = sameBoard ? api.getSceneElementsIncludingDeleted() : [];
+    const next = sameBoard ? reconcileElements(local, remote, api.getAppState()) : remote;
+    this.synced = new Map(remote.map((el) => [el.id, el.version]));
+    if (!sameBoard) this.outgoing.clear();
+    api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
+    if (!sameBoard) {
+      api.history.clear();
+      if (next.some((el) => !el.isDeleted)) api.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.85, animate: false });
+    }
+    this.ready = true;
+    for (const queued of this.backlog.splice(0)) this.applyRemote(queued.elements, queued.actor);
+    this.onChange(api.getSceneElementsIncludingDeleted(), api.getAppState());
+  }
+
+  applyRemote(elements, actor) {
+    const api = this.api;
+    const local = api.getSceneElementsIncludingDeleted();
+    const wasEmpty = !local.some((el) => !el.isDeleted);
+    const ids = new Set(elements.map((el) => el.id));
+    // Copies from another tab are finished Excalidraw elements and go in as they are: restoring
+    // them would delete a label that is still empty because its author is typing it.
+    // Agent elements carry estimated text sizes, so they are restored against the whole scene,
+    // which measures each label inside its container. Only the remote copies are kept.
+    const remote =
+      actor === "agent"
+        ? restoreElements([...local.filter((el) => !ids.has(el.id)), ...elements], null, RESTORE).filter((el) => ids.has(el.id))
+        : elements;
+    const next = reconcileElements(local, remote, api.getAppState());
+    const byId = new Map(next.map((el) => [el.id, el]));
+    for (const el of remote) {
+      const now = byId.get(el.id);
+      if (now && now.version === el.version && now.versionNonce === el.versionNonce) this.synced.set(el.id, el.version);
+    }
+    api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
+    if (actor !== "agent") return;
+    const live = remote.filter((el) => !el.isDeleted);
+    if (wasEmpty && live.length) api.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.85, animate: true });
+    else if (this.handlers.shouldFollow() && live.length) {
+      api.scrollToContent(live, { fitToViewport: true, viewportZoomFactor: 0.7, animate: true });
+    }
+  }
+
+  /** Excalidraw's onChange: queue every element whose version the server has not seen. */
+  onChange(elements, appState) {
+    if (!this.ready) return;
+    let dirty = false;
+    for (const el of elements) {
+      if (this.synced.get(el.id) === el.version) continue;
+      if (el.isDeleted && !this.synced.has(el.id)) continue;
+      this.outgoing.add(el.id);
+      dirty = true;
+    }
+    if (dirty && !this.flushTimer) this.flushTimer = setTimeout(() => this.flush(), FLUSH_MS);
+
+    const selected = Object.keys(appState.selectedElementIds ?? {}).filter((id) => appState.selectedElementIds[id]).sort();
+    const key = selected.join(",");
+    if (key !== this.selectionKey) {
+      this.selectionKey = key;
+      this.send({ type: "selection", ids: selected });
+    }
+  }
+
+  flush() {
+    this.flushTimer = null;
+    if (!this.ready || !this.outgoing.size || this.socket?.readyState !== WebSocket.OPEN) return;
+    const elements = this.api.getSceneElementsIncludingDeleted().filter((el) => this.outgoing.has(el.id));
+    this.outgoing.clear();
+    const known = this.api.getFiles();
+    const files = {};
+    for (const el of elements) {
+      if (el.type === "image" && el.fileId && known[el.fileId] && !this.sentFiles.has(el.fileId)) {
+        files[el.fileId] = known[el.fileId];
+        this.sentFiles.add(el.fileId);
+      }
+    }
+    if (Object.keys(files).length) this.send({ type: "files", files });
+    for (const el of elements) this.synced.set(el.id, el.version);
+    this.send({ type: "patch", elements });
+  }
+
+  focus(ids, select = false) {
+    const api = this.api;
+    if (!api) return;
+    const wanted = new Set(ids ?? []);
+    const targets = api.getSceneElements().filter((el) => wanted.has(el.id));
+    api.scrollToContent(targets.length ? targets : undefined, { fitToViewport: true, viewportZoomFactor: targets.length ? 0.6 : 0.85, animate: true });
+    if (select && targets.length) {
+      api.updateScene({
+        appState: { selectedElementIds: Object.fromEntries(targets.map((el) => [el.id, true])) },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+    }
+  }
+
+  /** Work the server asks of a tab because it needs Excalidraw: PNG export and Mermaid conversion. */
+  async answer(request) {
+    try {
+      const result = request.type === "export" ? await this.exportPng(request) : await this.convertMermaid(request);
+      this.send({ type: "result", requestId: request.requestId, ...result });
+    } catch (error) {
+      this.send({ type: "result", requestId: request.requestId, error: String(error?.message ?? error) });
+    }
+  }
+
+  async exportPng({ ids, dark, scale }) {
+    const api = this.api;
+    const all = api.getSceneElements();
+    const wanted = ids?.length ? new Set(ids) : null;
+    const elements = wanted ? all.filter((el) => wanted.has(el.id) || (el.containerId && wanted.has(el.containerId))) : all;
+    if (!elements.length) throw new Error("There is nothing to render.");
+    const zoom = Math.min(Math.max(Number(scale) || 1, 1), 3);
+    const blob = await exportToBlob({
+      elements,
+      appState: { ...api.getAppState(), exportBackground: true, exportWithDarkMode: dark === true },
+      files: api.getFiles(),
+      mimeType: "image/png",
+      exportPadding: 24,
+      getDimensions: (width, height) => {
+        const fit = Math.min(zoom, 2600 / Math.max(width, height));
+        return { width: Math.round(width * fit), height: Math.round(height * fit), scale: fit };
+      },
+    });
+    return { data: await blobToBase64(blob) };
+  }
+
+  async convertMermaid({ source, x, y }) {
+    const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
+    const parsed = await parseMermaidToExcalidraw(source);
+    const elements = convertToExcalidrawElements(parsed.elements, { regenerateIds: true });
+    if (!elements.length) throw new Error("Mermaid produced no shapes. Check the diagram source.");
+    const [minX, minY] = getCommonBounds(elements);
+    const existing = this.api.getSceneElements();
+    const [, top, right] = existing.length ? getCommonBounds(existing) : [0, 100, 20, 0];
+    const dx = (x ?? right + 80) - minX;
+    const dy = (y ?? top) - minY;
+    return { elements: elements.map((el) => ({ ...el, x: el.x + dx, y: el.y + dy })), files: parsed.files ?? {} };
+  }
+}

@@ -1,0 +1,29 @@
+# AGENTS.md
+
+For agents changing this repo. To use drawloop as a tool, run `drawloop guide`.
+
+## Who owns what
+
+- `src/guide.js` owns everything an agent is told about using drawloop. The skill, the README and MCP instructions point at it. Change guidance there.
+- `src/tools.js` owns the agent operations. The CLI and the MCP server both read this one table, so a new operation is one entry there plus a route in `src/server/index.js`.
+- [docs/architecture.md](docs/architecture.md) owns the sync rules and the reasons behind them. Read it before touching `src/server/board.js`, `src/server/diff.js` or `web/src/sync.js`.
+- `README.md` owns what users are promised.
+
+## Commands
+
+```sh
+npm test         # node:test, no browser needed
+npm run build    # bundle the web app into dist/web
+npm start        # run the board server on port 4747
+```
+
+Tests that start the server set `DRAWLOOP_HOME` to a temp folder and listen on port 0.
+
+## Rules
+
+- Plain ESM JavaScript, Node 20 or newer. No TypeScript, no build step for the server.
+- Write a failing test first for a bug in the board, the diff or the server.
+- An agent write goes through `Board.transaction`, which records it in the baseline. A write that skips it comes back to the agent as a user edit.
+- The words in `poll` output are an interface. Keep `nameOf` in `src/server/diff.js` as the one way an element is named.
+- User messages enter only through the WebSocket, which requires the page's own Origin. Keep HTTP routes for the agent.
+- Verify a change to `web/` in a real browser with two tabs open: draw in one, watch the other.

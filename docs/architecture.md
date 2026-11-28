@@ -1,0 +1,77 @@
+# How drawloop works
+
+This file holds the rules that the code does not explain by itself, and the reason for each one.
+
+## Three parts
+
+| Part | Code | What it holds |
+| --- | --- | --- |
+| Board server | `src/server/` | The scene, the chat, and the queue of feedback the agent has not taken yet. One Node process on `127.0.0.1:4747`. |
+| Browser tab | `web/` | Excalidraw and the chat panel. It talks to the server over one WebSocket. |
+| Agent side | `src/tools.js`, `src/mcp.js`, `src/cli.js` | Nothing. Each tool call is one HTTP POST to the server, which the call starts if it is not running. |
+
+The scene is saved to the board's `.excalidraw` file. The chat, the baseline and checkpoints are saved to `~/.drawloop/state/`, so they stay out of the user's repo.
+
+## One scene, two writers
+
+Every Excalidraw element has a `version` and a `versionNonce`. The copy with the higher version wins. On equal versions the lower nonce wins. Excalidraw's own collaboration uses this rule, so the tab merges with Excalidraw's `reconcileElements` and the server applies the same rule in `Board.applyUserPatch`.
+
+An agent write goes this way:
+
+1. `draw` receives the short form. `src/server/skeleton.js` turns it into full elements. Text sizes are estimates, because the server has no fonts.
+2. `Board.transaction` raises the version of each changed element and gives new elements a z-order `index`.
+3. The server sends the changed elements to every tab as a `patch` with `actor: "agent"`.
+4. The tab restores them with `refreshDimensions`, which measures each label with the real font, then reconciles them into the scene.
+
+A user edit goes this way:
+
+1. Excalidraw calls `onChange`. `BoardSync` collects each element whose version differs from the last one it exchanged with the server.
+2. Every 120 ms it sends those elements as a `patch`.
+3. The server keeps each copy that wins and relays it to the other tabs. A tab that sent a losing copy gets the stored one back.
+
+Rules that follow from this:
+
+- A tab restores agent patches and passes user patches through untouched. Excalidraw's restore deletes a text element whose text is empty. A label is empty while its author is still typing it, so restoring a user patch in a second tab deleted the label there.
+- The tab restores agent elements against the whole scene and keeps only the agent's copies. A label can be measured only with its container in the list. Local elements must keep their identity, because the user may be dragging one.
+- Z-order is the fractional `index` string on each element, sorted as plain strings. The server gives new elements indices above the current top, so tabs agree on order with no extra message.
+- Deleted elements stay in memory as tombstones with `isDeleted: true`. A tab needs the tombstone to learn about the deletion. Tombstones are left out of the saved file.
+
+## The baseline
+
+The server keeps a second copy of the scene called the baseline: the scene as the agent last knew it.
+
+- An agent write changes the scene and the baseline. `Board.commit` copies only the fields the agent changed, so a user's unsent move of the same element survives.
+- A user edit changes only the scene.
+- `diffScenes(baseline, scene)` is therefore the list of things the user did. `poll` returns it as `canvas_edits`, then sets the baseline to the scene.
+
+`src/server/diff.js` writes each edit as a sentence, because the agent acts on the sentence. It folds a label into its shape, groups elements that moved together, leaves out arrows that only followed a moved shape, and says what a hand-drawn mark sits on.
+
+## The feedback queue
+
+1. The user presses Send. The tab sends the notes over the WebSocket. Each note has text and the ids of the elements it points at.
+2. `Conversation.userSend` stores the notes in the chat and in `outbox`, and wakes a waiting poll.
+3. `poll` takes the outbox together with `canvas_edits` and returns both.
+4. The agent's `reply`, or `poll` with `reply`, adds its message to the chat.
+
+Rules:
+
+- Only Send wakes the agent. A canvas edit alone changes a counter in the chat and nothing else, so the agent never reacts to a half-finished drag.
+- Taking the outbox is destructive. The poll route takes it only when the HTTP response can still be written. A poll whose client went away leaves the feedback for the next poll.
+- Presence comes from the queue. A waiting poll means `listening`. Feedback taken and not answered means `working`. Otherwise `away`. The CLI polls in 100 second requests, so `listening` holds for 5 seconds after a request ends to cover the gap.
+- Each user message carries a receipt that the tab shows: `sent`, then `seen` when a poll takes it, then `done` when the agent replies.
+
+## Work only a tab can do
+
+Rendering a PNG and converting Mermaid both need Excalidraw, which needs a browser. For `look` with `image` and for `mermaid`, the server sends a request with a `requestId` to the most recently opened tab and waits for a `result` message. With no tab open the call fails with a `next_step` telling the agent to have the user open the board. `look` as text needs no tab.
+
+## HTML cards
+
+An HTML card is an Excalidraw `iframe` element with `customData.generationData = { status: "done", html }`. Excalidraw renders that HTML in a frame with `sandbox="allow-scripts ..."` and no `allow-same-origin`, so the page runs with no access to the board or its origin. A card moves, resizes, syncs and saves like any other element. PNG export draws it as a placeholder box.
+
+## Who may speak as the user
+
+A user message reaches the agent as an instruction, so the path that creates one is guarded.
+
+- The server listens on loopback. A request for a hostname outside `localhost`, `127.0.0.1` and `DRAWLOOP_ALLOWED_HOSTS` gets 403. This stops DNS rebinding.
+- A request with an `Origin` header from another site gets 403.
+- User messages arrive only over the WebSocket, and the WebSocket requires an `Origin` header that passes the same check. The HTTP routes are for the agent and cannot create a user message.

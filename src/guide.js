@@ -1,0 +1,95 @@
+// The one place agent guidance lives. The CLI (`drawloop guide`), the MCP `guide` tool and the
+// MCP server instructions all read from here, so docs and skills point at it and never restate it.
+
+export const INSTRUCTIONS =
+  "drawloop is a live Excalidraw board shared with the user. Call guide before your first draw: it has the loop to follow and the element format.";
+
+const LOOP = `# drawloop: the loop
+
+drawloop is a live Excalidraw board. You draw on it. The user edits it by hand and writes to you in the chat beside it.
+
+1. open: start or attach to the board. Pass file to keep the diagram as a .excalidraw file in the user's repo. Give the user the url it returns.
+2. draw: add or change elements. The result lists layout_warnings. Fix each one before you move on.
+3. poll: wait for the user. It returns when they press Send, with:
+   - messages: what they wrote, and in "about" the elements each message points at.
+   - canvas_edits: what they changed on the board by hand since you last received feedback.
+4. Apply the feedback with draw and erase. Then call poll again with reply set to one or two sentences. The reply shows in the chat and poll waits for the next message.
+5. Repeat 3 and 4 until the user says the board is done.
+
+Rules of the board:
+- The user's edits are already on the board when you read them. Keep them and build on them. Redraw only what the feedback asks for.
+- Change an element by passing its id to draw with only the fields that change. Ids stay stable, so the user's selection and arrows survive.
+- look gives you the board as text with every id. Pass image: true for a PNG when layout matters and a tab is open.
+- poll returning status "waiting" means no message yet. Call poll again.
+- checkpoint save before a large rework, so restore can undo it.
+
+More: guide with topic "elements" for the element format, topic "html" for HTML cards.`;
+
+const ELEMENTS = `# drawloop: elements
+
+draw takes an array of elements in a short form. drawloop fills in the rest.
+
+Shapes: rectangle, ellipse, diamond
+  {"id":"api","type":"rectangle","x":100,"y":100,"width":180,"height":80,"label":"API","backgroundColor":"#a5d8ff"}
+  Leave out width and height and the shape sizes itself to the label.
+
+Text
+  {"type":"text","x":100,"y":40,"text":"Checkout flow","fontSize":28}
+  Set width to wrap long text at that width.
+
+Arrows and lines
+  {"type":"arrow","from":"api","to":"db","label":"SQL"}
+  from and to take an element id or a point [x, y]. An arrow between two ids stays attached when either shape moves.
+  points takes absolute waypoints [[x,y],[x,y],...] for a route you choose yourself.
+  startArrowhead and endArrowhead: "arrow", "triangle", "dot", "bar" or null.
+
+Frames
+  {"id":"backend","type":"frame","x":60,"y":60,"width":520,"height":320,"name":"Backend"}
+  Put an element in a frame with "frameId":"backend".
+
+HTML cards
+  {"type":"html","x":640,"y":100,"width":420,"height":300,"html":"<h2>Latency</h2><table>...</table>"}
+  See guide topic "html".
+
+Style fields, all optional:
+  strokeColor, backgroundColor (hex), fillStyle ("solid", "hachure", "cross-hatch"),
+  strokeWidth (1, 2, 4), strokeStyle ("solid", "dashed", "dotted"), roughness (0 clean, 1 hand-drawn, 2 rough),
+  opacity (0 to 100), sharp (true for square corners), fontSize, fontFamily ("excalifont", "sans", "mono"),
+  textColor (label color), locked, link.
+
+Updating: pass an existing id with only the fields that change.
+  {"id":"api","label":"API gateway","backgroundColor":"#b2f2bb"}
+  {"id":"api","x":300}            moves the box; its label and arrows follow.
+  {"id":"a1","to":"cache"}        reconnects the arrow.
+  {"id":"api","label":""}         removes the label.
+
+Layout that reads well:
+- Give every element you will refer to later a short id of your own.
+- Leave 80 or more between shapes that an arrow connects, so the arrow and its label fit.
+- Flow in one direction: left to right, or top to bottom.
+- Palette that matches Excalidraw: blue #a5d8ff, green #b2f2bb, yellow #ffec99, red #ffc9c9, purple #d0bfff, gray #e9ecef.`;
+
+const HTML = `# drawloop: HTML cards
+
+An html element is a live web page on the canvas: a sandboxed iframe that the user can move, resize and annotate like any shape.
+
+  {"id":"metrics","type":"html","x":640,"y":100,"width":420,"height":300,"html":"<h2>p95 latency</h2><p>212 ms</p>"}
+
+- html takes a fragment or a full document. A fragment gets a white page, 16px padding and a system font.
+- Scripts run. The frame has no access to the board, cookies or the page around it.
+- Inline your CSS and JS. Load libraries from a CDN with a full https URL.
+- The user clicks the card once to interact with it. Until then a click selects it for moving.
+- Update a card by passing its id with a new html value.
+- look with image: true shows a card as a placeholder box. Check the content by reading your own html.
+
+Reach for a card when the content is a table, a chart, a form, a styled mockup or anything else shapes draw badly. Use shapes for the diagram itself, so the user can edit it by hand.`;
+
+const TOPICS = { loop: LOOP, elements: ELEMENTS, html: HTML };
+
+export function guide(topic = "loop") {
+  const text = TOPICS[topic];
+  if (!text) throw new Error(`unknown topic "${topic}". Topics: ${Object.keys(TOPICS).join(", ")}`);
+  return text;
+}
+
+export const GUIDE_TOPICS = Object.keys(TOPICS);

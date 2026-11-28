@@ -1,0 +1,490 @@
+/* The chat takes its look from Excalidraw: the same violet, the same soft panels, the same UI font. */
+.dl-app {
+  --dl-bg: #ffffff;
+  --dl-surface: #f4f4f9;
+  --dl-line: #e4e4ec;
+  --dl-ink: #1b1b1f;
+  --dl-muted: #6b6b78;
+  --dl-primary: #6965db;
+  --dl-primary-hover: #5753d0;
+  --dl-primary-ink: #ffffff;
+  --dl-tint: #ecebff;
+  --dl-ok: #2f9e44;
+  --dl-shadow: 0 1px 4px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.08);
+  display: flex;
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+  background: var(--dl-bg);
+  color: var(--dl-ink);
+  font: 14px/1.45 Assistant, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.dl-app[data-theme="dark"] {
+  --dl-bg: #232329;
+  --dl-surface: #2e2d39;
+  --dl-line: #3d3c4a;
+  --dl-ink: #e6e6ec;
+  --dl-muted: #a3a3b0;
+  --dl-primary: #a8a5ff;
+  --dl-primary-hover: #bbb8ff;
+  --dl-primary-ink: #17171c;
+  --dl-tint: #38376a;
+  --dl-ok: #69db7c;
+  --dl-shadow: 0 1px 4px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+.dl-app *,
+.dl-app *::before,
+.dl-app *::after {
+  box-sizing: border-box;
+}
+
+.dl-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+.dl-app button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dl-app button:focus-visible,
+.dl-app textarea:focus-visible,
+.dl-app summary:focus-visible {
+  outline: 2px solid var(--dl-primary);
+  outline-offset: 2px;
+}
+
+/* Button in Excalidraw's top bar that reopens the chat. */
+.dl-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--dl-primary);
+  color: var(--dl-primary-ink) !important;
+  font-weight: 600;
+  box-shadow: var(--dl-shadow);
+}
+
+.dl-toggle:hover {
+  background: var(--dl-primary-hover);
+}
+
+.dl-unread {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f03e3e;
+  border: 2px solid var(--dl-bg);
+}
+
+.dl-chat {
+  display: flex;
+  flex: 0 0 380px;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  border-left: 1px solid var(--dl-line);
+  background: var(--dl-bg);
+}
+
+.dl-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--dl-line);
+}
+
+.dl-chat-title {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dl-chat-title strong {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dl-muted);
+  font-size: 12.5px;
+}
+
+.dl-presence i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dl-muted);
+}
+
+.dl-presence-listening i {
+  background: var(--dl-ok);
+}
+
+.dl-presence-working i {
+  background: var(--dl-primary);
+  animation: dl-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dl-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.dl-follow,
+.dl-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dl-muted) !important;
+}
+
+.dl-follow {
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dl-icon-button {
+  width: 32px;
+}
+
+.dl-follow:hover,
+.dl-icon-button:hover {
+  background: var(--dl-surface);
+  color: var(--dl-ink) !important;
+}
+
+.dl-follow.dl-on {
+  background: var(--dl-tint);
+  color: var(--dl-primary) !important;
+}
+
+.dl-messages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 16px;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+
+.dl-empty {
+  margin: auto 0;
+  padding: 0 8px;
+  color: var(--dl-muted);
+  text-align: center;
+}
+
+.dl-empty strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--dl-ink);
+  font-size: 16px;
+}
+
+.dl-empty p {
+  margin: 0 0 6px;
+  text-wrap: pretty;
+}
+
+.dl-message {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 88%;
+}
+
+.dl-mine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.dl-theirs {
+  align-self: flex-start;
+}
+
+.dl-bubble {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--dl-surface);
+  overflow-wrap: anywhere;
+}
+
+.dl-mine .dl-bubble {
+  border-bottom-right-radius: 4px;
+  background: var(--dl-tint);
+}
+
+.dl-theirs .dl-bubble {
+  border-bottom-left-radius: 4px;
+}
+
+.dl-queued .dl-bubble {
+  border: 1px dashed var(--dl-primary);
+  background: transparent;
+}
+
+.dl-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.dl-bubble code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--dl-ink) 9%, transparent);
+  font: 12.5px/1.4 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+.dl-edits-tag {
+  color: var(--dl-muted);
+  font-size: 12.5px;
+}
+
+.dl-receipt {
+  color: var(--dl-muted);
+  font-size: 12px;
+}
+
+.dl-receipt-done {
+  color: var(--dl-ok);
+}
+
+.dl-receipt button,
+.dl-activity button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dl-primary) !important;
+  font-weight: 600;
+}
+
+.dl-receipt button:hover,
+.dl-activity button:hover {
+  text-decoration: underline;
+}
+
+.dl-activity {
+  display: flex;
+  align-self: center;
+  gap: 8px;
+  color: var(--dl-muted);
+  font-size: 12.5px;
+}
+
+.dl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.dl-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--dl-primary) 35%, transparent);
+  border-radius: 6px;
+  background: var(--dl-bg);
+  font-size: 12.5px;
+}
+
+.dl-chip-main {
+  display: inline-flex;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 7px;
+  border: 0;
+  background: none;
+}
+
+.dl-chip-kind {
+  color: var(--dl-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dl-chip-label {
+  overflow: hidden;
+  max-width: 150px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-chip-x {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--dl-muted) !important;
+}
+
+.dl-chip-x:hover {
+  background: var(--dl-surface);
+  color: var(--dl-ink) !important;
+}
+
+.dl-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--dl-line);
+}
+
+.dl-attached {
+  margin: 0;
+}
+
+.dl-about {
+  color: var(--dl-muted);
+  font-size: 12.5px;
+}
+
+.dl-pending {
+  border-radius: 8px;
+  background: var(--dl-surface);
+  color: var(--dl-muted);
+  font-size: 12.5px;
+}
+
+.dl-pending summary {
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--dl-ink);
+  cursor: pointer;
+}
+
+.dl-pending ul {
+  max-height: 140px;
+  margin: 0;
+  padding: 0 10px 8px 26px;
+  overflow-y: auto;
+}
+
+.dl-composer textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--dl-line);
+  border-radius: 10px;
+  background: var(--dl-bg);
+  color: var(--dl-ink);
+  font: inherit;
+  /* 16px keeps iOS from zooming the page when the field takes focus. */
+  font-size: 16px;
+  line-height: 1.4;
+  resize: none;
+}
+
+.dl-composer textarea::placeholder {
+  color: var(--dl-muted);
+}
+
+.dl-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dl-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dl-muted);
+  font-size: 12px;
+}
+
+.dl-button {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--dl-line);
+  border-radius: 8px;
+  background: var(--dl-bg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dl-button:hover:not(:disabled) {
+  background: var(--dl-surface);
+}
+
+.dl-button.dl-primary {
+  border-color: var(--dl-primary);
+  background: var(--dl-primary);
+  color: var(--dl-primary-ink) !important;
+}
+
+.dl-button.dl-primary:hover:not(:disabled) {
+  border-color: var(--dl-primary-hover);
+  background: var(--dl-primary-hover);
+}
+
+.dl-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* On a phone the chat is a sheet over the lower part of the board. */
+@media (max-width: 760px) {
+  .dl-chat {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    flex-basis: auto;
+    height: min(64dvh, 560px);
+    border-top: 1px solid var(--dl-line);
+    border-left: 0;
+    border-radius: 16px 16px 0 0;
+    box-shadow: var(--dl-shadow);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .dl-hint {
+    display: none;
+  }
+
+  .dl-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-presence-working i {
+    animation: none;
+  }
+}

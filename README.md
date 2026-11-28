@@ -1,0 +1,151 @@
+# drawloop
+
+A live Excalidraw board your coding agent draws on, with a chat beside it.
+
+You edit the drawing by hand and write what you want. The agent receives your message, the shapes it points at, and a list of every edit you made.
+
+![The drawloop board: an architecture diagram on an Excalidraw canvas with a chat panel on the right](docs/board.png)
+
+## How it works
+
+1. The agent calls `draw`. The shapes appear on your board as it draws.
+2. You change the board. Drag a box, sketch over it, delete an arrow, or select a shape and type a note about it.
+3. You press Send. The agent's `poll` returns your notes and your edits as plain sentences.
+4. The agent updates the same shapes in place and replies in the chat.
+
+Your edits are applied to the board the moment you make them. The agent does not redraw the diagram to pick them up. It reads what changed and continues from there.
+
+This is what the agent gets from one Send:
+
+```json
+{
+  "status": "feedback",
+  "messages": [
+    { "text": "Add a read replica next to this", "about": ["ellipse \"Postgres\" (db) at (620, 350)"] }
+  ],
+  "canvas_edits": [
+    "Moved diamond \"Queue\" (queue) by (+10, +50) to (350, 390)",
+    "Added rectangle \"Cache\" (k3f9) at (441, 607) 267x167",
+    "Deleted arrow (a7)"
+  ],
+  "next_step": "Apply this feedback with draw and erase. Then call poll again with reply ..."
+}
+```
+
+## Install
+
+drawloop needs Node 20 or newer.
+
+```sh
+git clone https://github.com/amrtawfik160/drawloop
+cd drawloop
+npm install      # also builds the web app
+npm link         # puts `drawloop` on your PATH
+```
+
+## Connect your agent
+
+Use either way. Both drive the same board with the same operations.
+
+### MCP
+
+Claude Code:
+
+```sh
+claude mcp add drawloop -- drawloop mcp
+```
+
+Any other MCP client:
+
+```json
+{
+  "mcpServers": {
+    "drawloop": { "command": "drawloop", "args": ["mcp"] }
+  }
+}
+```
+
+### CLI and skill
+
+```sh
+drawloop install-skill            # copies the skill to .claude/skills/drawloop
+drawloop install-skill ~/.codex/skills
+```
+
+The skill tells the agent to run `drawloop guide`, which prints the workflow.
+
+Then ask your agent for a diagram: "Draw the architecture of this service on the drawloop board." The board opens at `http://127.0.0.1:4747`.
+
+## Commands
+
+The MCP tools and the CLI commands have the same names and arguments.
+
+| Command | What it does |
+| --- | --- |
+| `guide` | Prints the workflow and the element format |
+| `open [file]` | Starts the board and returns its URL. With a file, the board is that `.excalidraw` file |
+| `draw` | Adds elements, or changes existing ones by id |
+| `erase` | Deletes elements by id, or the whole board |
+| `look` | Returns the board as text, and as a PNG with `image` (`--out board.png` in the CLI) |
+| `mermaid` | Converts Mermaid text into editable shapes |
+| `focus` | Scrolls your view to elements |
+| `poll` | Waits for your next Send and returns your notes and edits |
+| `reply` | Posts a message from the agent in the chat |
+| `checkpoint` | Saves, restores or lists named copies of the board |
+| `save` | Writes the board to a `.excalidraw` file |
+
+```sh
+drawloop open docs/architecture.excalidraw
+drawloop draw '[{"id":"api","type":"rectangle","x":100,"y":100,"label":"API"},
+                {"id":"db","type":"ellipse","x":420,"y":100,"label":"Postgres"},
+                {"type":"arrow","from":"api","to":"db","label":"SQL"}]'
+drawloop poll --reply "Drew the API and its database."
+```
+
+## Boards are files
+
+`drawloop open docs/architecture.excalidraw` makes that file the board. Every change by you or the agent is saved to it, so the diagram lives in your repo and opens in Excalidraw or the Excalidraw plugin for Obsidian or VS Code.
+
+The chat stays out of the repo, in `~/.drawloop/state`.
+
+## HTML on the canvas
+
+An element of type `html` puts a live web page on the board. Use it for a table, a chart or a UI mockup next to the diagram.
+
+```sh
+drawloop draw '[{"type":"html","x":640,"y":100,"width":420,"height":300,
+                 "html":"<h2>p95 latency</h2><p>212 ms</p>"}]'
+```
+
+The page runs in a sandboxed frame. You can move, resize and annotate it like any shape. Click it once to interact with it.
+
+## Settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DRAWLOOP_PORT` | `4747` | Port of the board server |
+| `DRAWLOOP_HOME` | `~/.drawloop` | Where the default board, the chat and the server log are kept |
+| `DRAWLOOP_ALLOWED_HOSTS` | none | Extra hostnames the server answers to, comma separated. Needed behind a reverse proxy or tunnel |
+| `DRAWLOOP_URL` | none | The board URL to give the user when it differs from the local one |
+| `DRAWLOOP_NO_OPEN` | unset | Set to `1` to stop `open` from launching a browser |
+| `DRAWLOOP_NO_AUTOSTART` | unset | Set to `1` to stop tools from starting the server |
+
+## Limits
+
+- `look` with an image and `mermaid` need the board open in a browser tab, because Excalidraw does the rendering. `look` as text works with no tab.
+- An HTML card shows as a placeholder box in a PNG.
+- The server holds one board at a time. `open` with another file switches to it.
+- The server listens on your machine only. It has no accounts and no sharing.
+
+## Credits
+
+drawloop combines two ideas and is built on Excalidraw. See [NOTICE.md](NOTICE.md).
+
+- [lavish-axi](https://github.com/kunchenguid/lavish-axi) for the review loop: a chat beside the work, notes attached to what they are about, and a long poll that hands them to the agent.
+- [mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw) for the live canvas an agent edits element by element.
+
+How the parts fit together is in [docs/architecture.md](docs/architecture.md).
+
+## License
+
+MIT
